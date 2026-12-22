@@ -11,6 +11,9 @@ import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.Switch
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -90,6 +93,7 @@ class MainActivity : Activity() {
                         Gegevens.haal(this@MainActivity)
                     }
                     Werk.plan(this@MainActivity)
+                    runCatching { Push.aanmelden() }
                     PlannerWidget().updateAll(this@MainActivity)
                     teken()
                 } catch (e: Exception) {
@@ -106,7 +110,24 @@ class MainActivity : Activity() {
         val stand = Gegevens.lees(this)
         val status = tekst(if (stand == null) "Nog niet bijgewerkt." else "Widget bijgewerkt om " +
             Instant.ofEpochMilli(stand.bijgewerkt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")) + ".", 14f)
-        tekst("De widget werkt zichzelf elk uur bij, en net na middernacht. Tik op ↻ in de widget om meteen bij te werken.", 14f)
+        tekst("De widget wordt meteen bijgewerkt als iemand iets verandert, en verder elk uur. Tik op ↻ in de widget om zelf bij te werken.", 14f)
+        scope.launch { runCatching { Push.aanmelden() } }
+        if (Api.meldingen && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        val schakel = Switch(this).apply {
+            text = "Melding als de ander iets toevoegt of verandert"
+            textSize = 16f
+            isChecked = Api.meldingen
+            setPadding(0, (12 * dp).toInt(), 0, (12 * dp).toInt())
+            setOnCheckedChangeListener { _, aan ->
+                Api.meldingen = aan
+                if (aan && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                }
+            }
+        }
+        lijst.addView(schakel)
 
         val beheer = AppWidgetManager.getInstance(this)
         val heeftWidget = beheer.getAppWidgetIds(ComponentName(this, WidgetOntvanger::class.java)).isNotEmpty()
@@ -141,10 +162,14 @@ class MainActivity : Activity() {
             }
         }
         knop("Uitloggen") {
-            Api.uitloggen()
-            Gegevens.wis(this)
-            Werk.stop(this)
-            scope.launch { PlannerWidget().updateAll(this@MainActivity); teken() }
+            scope.launch {
+                Push.afmelden()
+                Api.uitloggen()
+                Gegevens.wis(this@MainActivity)
+                Werk.stop(this@MainActivity)
+                PlannerWidget().updateAll(this@MainActivity)
+                teken()
+            }
         }
         tekst("Versie ${packageManager.getPackageInfo(packageName, 0).versionName}", 12f)
     }

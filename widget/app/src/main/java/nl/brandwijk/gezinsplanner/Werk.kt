@@ -8,6 +8,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -52,7 +53,8 @@ object Werk {
 
     fun nu(context: Context) {
         WorkManager.getInstance(context).enqueueUniqueWork("nu", ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<BijwerkWerk>().setConstraints(net).build())
+            OneTimeWorkRequestBuilder<BijwerkWerk>().setConstraints(net)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build())
     }
 
     /** Net na middernacht: vandaag wordt morgen. Eén taak per nacht. */

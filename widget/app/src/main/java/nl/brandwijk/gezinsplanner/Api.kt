@@ -24,8 +24,12 @@ object Api {
 
     val ingelogd get() = opslag.contains("refresh")
     val mail get() = opslag.getString("mail", "")!!
+    val mijnId get() = opslag.getString("id", "")!!
+    var meldingen: Boolean
+        get() = opslag.getBoolean("meldingen", true)
+        set(v) { opslag.edit().putBoolean("meldingen", v).apply() }
 
-    private fun vraag(pad: String, body: Any? = null, token: String? = null): String {
+    private fun vraag(pad: String, body: Any? = null, token: String? = null, methode: String? = null, extra: Map<String, String> = emptyMap()): String {
         try {
             val c = URL(BASIS + pad).openConnection() as HttpURLConnection
             try {
@@ -33,12 +37,14 @@ object Api {
                 c.readTimeout = 25000
                 c.setRequestProperty("apikey", SLEUTEL)
                 if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
+                extra.forEach { (n, w) -> c.setRequestProperty(n, w) }
                 if (body != null) {
                     c.requestMethod = "POST"
                     c.doOutput = true
                     c.setRequestProperty("Content-Type", "application/json")
                     c.outputStream.use { it.write(body.toString().toByteArray()) }
                 }
+                if (methode != null) c.requestMethod = methode
                 val status = c.responseCode
                 val stroom = if (status < 400) c.inputStream else c.errorStream
                 val tekst = stroom?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -61,6 +67,7 @@ object Api {
             .putString("token", j.getString("access_token"))
             .putString("refresh", j.getString("refresh_token"))
             .putLong("tot", System.currentTimeMillis() + j.optLong("expires_in", 3600) * 1000)
+        j.optJSONObject("user")?.optString("id")?.takeIf { it.isNotBlank() }?.let { e.putString("id", it) }
         if (mail != null) e.putString("mail", mail)
         e.commit()
     }
@@ -73,7 +80,21 @@ object Api {
         }
     }
 
-    fun uitloggen() { opslag.edit().clear().commit() }
+    fun uitloggen() {
+        val melding = opslag.getBoolean("meldingen", true)
+        opslag.edit().clear().putBoolean("meldingen", melding).commit()
+    }
+
+    /** Deze telefoon aanmelden voor berichten na een wijziging. */
+    fun meldTelefoonAan(pushToken: String) {
+        vraag("/rest/v1/gp_apparaten?on_conflict=push_token",
+            JSONObject().put("push_token", pushToken).put("laatst_gezien", java.time.Instant.now().toString()), token(),
+            extra = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal"))
+    }
+
+    fun meldTelefoonAf(pushToken: String) {
+        vraag("/rest/v1/gp_apparaten?push_token=eq.$pushToken", token = token(), methode = "DELETE")
+    }
 
     @Synchronized
     private fun token(): String {

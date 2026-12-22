@@ -27,6 +27,12 @@ jobs:
         env:
           SLEUTEL: ${{ secrets.WIDGET_SLEUTEL }}
           WACHTWOORD: ${{ secrets.WIDGET_SLEUTEL_WACHTWOORD }}
+      - name: Firebase-instellingen
+        run: |
+          if [ -z "$GS" ]; then echo "Geheim WIDGET_GOOGLE_SERVICES ontbreekt"; exit 1; fi
+          echo "$GS" | base64 -d > app/google-services.json
+        env:
+          GS: ${{ secrets.WIDGET_GOOGLE_SERVICES }}
       - run: gradle :app:assembleRelease --stacktrace
       - run: |
           cp app/build/outputs/apk/release/app-release.apk planner-widget.apk
