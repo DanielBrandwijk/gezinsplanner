@@ -592,7 +592,7 @@ function taakVel(d, t, r, modus = 'dag') {
         ${kiesbaar(t === 'oppas').map((p) => radio('wie', p.id, huidig === p.id, rondje(p.id, 'klein') + esc(p.naam))).join('')}
         ${radio('wie', 'niemand', huidig === 'niemand', T.niemand)}
       </div></fieldset>`
-      + (T.tijd ? `<label class="veld">Hoe laat?<input name="tijd" type="time" value="${tijd(r && r.tijd)}"></label>` : '');
+      + (T.tijd ? `<div class="veld"><span class="vlabel">Hoe laat?</span>${tijdKiezer('tijd', tijd(r && r.tijd))}</div>` : '');
   }
   const kop = modus === 'vast' ? `${T.naam}, elke ${WEEKDAGEN[weekdag(d)]}` : `${T.naam}, ${dagNaam(d)}`;
   const scope = modus === 'vast' || t === 'oppas' ? `<input type="hidden" name="scope" value="${modus}">`
@@ -651,11 +651,23 @@ async function keerVel(d, a) {
 }
 
 // De afspraak zelf: nieuw of wijzigen. d = de dag waarvandaan je kwam (voor 'stoppen vanaf').
+// Tijd kiezen per kwartier: uur en minuten als twee keuzelijstjes, waarde in een verborgen veld.
+function tijdKiezer(naam, waarde = '') {
+  const [u, m] = waarde ? waarde.split(':') : ['', ''];
+  const uren = [...new Set([...Array(18)].map((_, i) => String(i + 6).padStart(2, '0')).concat(u ? [u] : []))].sort();
+  const minuten = [...new Set(['00', '15', '30', '45'].concat(m ? [m] : []))].sort();
+  return `<span class="tijdkies"><select data-tk="u" aria-label="Uur"><option value="">--</option>${uren.map((x) => `<option ${x === u ? 'selected' : ''}>${x}</option>`).join('')}</select><b aria-hidden="true">:</b>`
+    + `<select data-tk="m" aria-label="Minuten">${minuten.map((x) => `<option ${x === (m || '00') ? 'selected' : ''}>${x}</option>`).join('')}</select>`
+    + `<input type="hidden" name="${naam}" value="${esc(waarde)}"></span>`;
+}
+
 async function afspraakVel(id, d, start = {}) {
   let a = { titel: '', categorie: 'gewoon', datum: d || vandaag(), begin_tijd: '', eind_tijd: '', vertrek: '', plek: '', plek_wisselt: false, herhaling: 'geen', herhaal_tot: '', brengt_id: null, haalt_id: null, vakantie_vrij: false, notitie: '', link: '', personen: [] };
   if (!id) {
     a = { ...a, ...Object.fromEntries(Object.entries(start).filter(([, v]) => v !== null && v !== undefined)) };
     if (a.categorie === 'spelen' && !a.brengt_id) a.brengt_id = await haaltUitSchool(a.datum);
+    // Spelen is meestal van half vier tot vijf.
+    if (a.categorie === 'spelen' && !start.voorstel && !a.begin_tijd && !a.eind_tijd) { a.begin_tijd = '15:30'; a.eind_tijd = '17:00'; }
   }
   if (id) {
     const [r] = await api.haal('gp_afspraken', 'select=*,gp_afspraak_personen(persoon_id)&id=eq.' + id);
@@ -686,9 +698,9 @@ async function afspraakVel(id, d, start = {}) {
       <label class="veld vink"><input type="checkbox" name="meerdaags" ${(a.dagen || 1) > 1 ? 'checked' : ''}>Meerdere dagen, bijvoorbeeld logeren</label>
       <label class="veld totdatum">Tot en met<input name="tot_datum" type="date" value="${(a.dagen || 1) > 1 ? plus(a.datum, a.dagen - 1) : ''}"><small>De begintijd hoort bij de eerste dag, de eindtijd bij de laatste.</small></label>
       <label class="veld vink"><input type="checkbox" name="heledag" ${heleDag ? 'checked' : ''}>Geen tijd (hele dag)</label>
-      <div class="naast drie tijden"><label class="veld">Begin<input name="begin_tijd" type="time" value="${tijd(a.begin_tijd)}"></label>
-        <label class="veld">Eind<input name="eind_tijd" type="time" value="${tijd(a.eind_tijd)}"></label>
-        <label class="veld alleen-gaat">Weg om<input name="vertrek" type="time" value="${tijd(a.vertrek)}"></label></div>
+      <div class="naast drie tijden"><div class="veld"><span class="vlabel">Begin</span>${tijdKiezer('begin_tijd', tijd(a.begin_tijd))}</div>
+        <div class="veld"><span class="vlabel">Eind</span>${tijdKiezer('eind_tijd', tijd(a.eind_tijd))}</div>
+        <div class="veld alleen-gaat"><span class="vlabel">Weg om</span>${tijdKiezer('vertrek', tijd(a.vertrek))}</div></div>
       ${sv === 'spelen' ? '' : `<label class="veld alleen-gaat">Plek<input name="plek" maxlength="120" value="${esc(a.plek || '')}" autocomplete="off"></label>`}
       ${sv ? '' : wieGaanBlok}
       <div class="naast alleen-gaat"><label class="veld">Wie brengt?<select name="brengt_id">${opties(a.brengt_id)}</select></label>
@@ -1130,6 +1142,12 @@ document.addEventListener('click', async (e) => {
 vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
 vel.addEventListener('close', stopDicteren);
 vel.addEventListener('change', (e) => {
+  if (e.target.dataset.tk) {
+    const k = e.target.closest('.tijdkies');
+    const u = k.querySelector('[data-tk="u"]').value;
+    k.querySelector('input').value = u ? `${u}:${k.querySelector('[data-tk="m"]').value}` : '';
+    return;
+  }
   if (e.target.name !== 'fotos') return;
   const n = e.target.files.length;
   e.target.closest('.veld').querySelector('.gekozen').textContent = n ? `${n} ${n === 1 ? 'foto' : "foto's"} gekozen, wordt opgeslagen bij Opslaan` : '';
