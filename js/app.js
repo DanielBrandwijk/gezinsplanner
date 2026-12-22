@@ -143,7 +143,20 @@ function vervoer(wie, anders, waarschuwing, woord) {
   return `<span class="vv">${rond}${wie ? esc(naam(wie)) : 'Niemand'} ${woord}${anders ? ' <span class="let">deze keer</span>' : ''}${waarschuwing ? ' <span class="let let-fout">werkt dan</span>' : ''}</span>`;
 }
 
+// Keuzevak: elke keer kies je één van de opties; niets gekozen = het gaat niet door.
+function keuzeRegel(a) {
+  const knoppen = [...a.keuzes, ''].map((k) => `<button type="button" class="kies" data-kies="${esc(k)}" data-id="${a.afspraak_id}" aria-pressed="${(a.keuze || '') === k}">${k ? esc(k) : 'Niet'}</button>`).join('');
+  const gekozen = !!a.keuze;
+  return `<div class="taak keuzevak${gekozen ? '' : ' stil'}">
+      <span class="tijdvak">${gekozen ? tijd(a.begin_tijd) : ''}</span>
+      <span><b>${esc(a.titel)}${gekozen ? ': ' + esc(a.keuze) : ''}</b><small>${gekozen ? [tijdvak(a), a.notitie ? esc(a.notitie) : ''].filter(Boolean).join(' · ') : 'Niets gekozen, dus niet'}</small>
+        <span class="kiesrij" role="group" aria-label="${esc(a.titel)}">${knoppen}</span></span>
+      <button type="button" class="meer" data-keer="${a.afspraak_id}" aria-label="Meer aanpassen">⋯</button>
+    </div>`;
+}
+
 function afspraakRegel(a) {
+  if (a.keuzes && a.keuzes.length) return keuzeRegel(a);
   const plek = a.plek ? esc(a.plek) + (a.plek_anders ? ' <span class="let">deze keer</span>' : '') : (a.plek_wisselt ? '<span class="let let-fout">plek nog invullen</span>' : '');
   const vv = [vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].filter(Boolean);
   const regels = [
@@ -193,7 +206,7 @@ async function weekScherm([d]) {
     if (op && !op.vervalt) notities.push(`${esc(naam(op.wie_id))} passen op`);
     const eten = vind('eten');
     if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
-    afs.filter((a) => a.datum === dag && !a.gaat_niet_door).forEach((a) => notities.push(`${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
+    afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
     if (r.some((x) => x.waarschuwing) || afs.some((a) => a.datum === dag && (a.waarschuwing_brengen || a.waarschuwing_halen))) notities.push('<span class="let let-fout">let op</span>');
     dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || `<small>${vrij ? 'Geen school' : 'Geen vaste taken'}</small>`}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
   }
@@ -316,12 +329,14 @@ async function keerVel(d, a) {
   const [basis] = await api.haal('gp_afspraken', 'select=*&id=eq.' + a.afspraak_id);
   if (!basis) throw new Error('Deze afspraak bestaat niet meer.');
   const keuze = (veld, huidig) => `<div class="keuzes">${kiesbaar().map((p) => radio(veld, p.id, huidig === p.id, rondje(p.id, 'klein') + esc(p.naam))).join('')}${radio(veld, 'niemand', !huidig, 'Niemand')}</div>`;
-  const anders = a.brengt_anders || a.haalt_anders || a.plek_anders || a.gaat_niet_door;
+  const anders = a.brengt_anders || a.haalt_anders || a.plek_anders || a.gaat_niet_door || !!a.keuze;
+  const keuzeVeld = a.keuzes && a.keuzes.length ? `<fieldset><legend>Wat wordt het?</legend><div class="keuzes">${[...a.keuzes, ''].map((k) => radio('keuze', k, (a.keuze || '') === k, k ? esc(k) : 'Niet')).join('')}</div></fieldset>` : '';
   openVel(`<form data-form="keer" data-datum="${d}" data-id="${a.afspraak_id}" data-basis="${esc(JSON.stringify({ b: basis.brengt_id, h: basis.haalt_id }))}">
       <h2 id="velKop">${esc(a.titel)}, ${esc(dagNaam(d))}</h2>
       <p class="klein">Wat je hier kiest, geldt alleen voor deze keer.</p>
       <fieldset><legend>Wie brengt?</legend>${keuze('brengt', a.brengt_id)}</fieldset>
       <fieldset><legend>Wie haalt?</legend>${keuze('haalt', a.haalt_id)}</fieldset>
+      ${keuzeVeld}
       <label class="veld">Plek deze keer<input name="plek" maxlength="120" value="${esc(a.plek_anders ? a.plek : '')}" placeholder="${esc(basis.plek_wisselt ? 'Waar is het deze keer?' : basis.plek || 'Zelfde als altijd')}" autocomplete="off"></label>
       <label class="veld vink"><input type="checkbox" name="nietdoor" ${a.gaat_niet_door ? 'checked' : ''}>Gaat deze keer niet door</label>
       <p class="foutregel" role="alert"></p>
@@ -358,6 +373,7 @@ async function afspraakVel(id, d) {
         <label class="veld">Laatste keer<input name="herhaal_tot" type="date" value="${a.herhaal_tot || ''}"><small>Leeg: gaat door tot je hem stopt</small></label>
       </div>
       <label class="veld">Notitie<input name="notitie" maxlength="500" value="${esc(a.notitie || '')}" autocomplete="off"></label>
+      <label class="veld">Keuzevak<input name="keuzes" maxlength="200" value="${esc((a.keuzes || []).join(', '))}" autocomplete="off"><small>Optioneel. Opties met komma's ertussen; elke keer kies je er één, niets gekozen betekent niet.</small></label>
       <p class="foutregel" role="alert"></p>
       <div class="knoppen"><button class="knop">Opslaan</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
       ${id ? `<div class="knoppen">${kan ? `<button type="button" class="knop gevaar" data-doe="stopvanaf" data-vanaf="${d}">Stoppen vanaf ${esc(maandKort(d))}</button>` : ''}<button type="button" class="knop gevaar" data-doe="afspraakweg">Helemaal verwijderen</button></div>` : ''}
@@ -431,9 +447,18 @@ async function bewaarKeer(f) {
     else await api.bewaarRij('gp_dagtaken', { datum: d, taak, afspraak_id: id, wie_id: wie, vervalt: !wie }, sleutel);
   }
   const plek = String(fd.get('plek') || '').trim();
+  const keuze = String(fd.get('keuze') || '').trim() || null;
   const nietDoor = fd.get('nietdoor') === 'on';
-  if (!plek && !nietDoor) await api.verwijderStil('gp_dagtaken', filter('afspraak'));
-  else await api.bewaarRij('gp_dagtaken', { datum: d, taak: 'afspraak', afspraak_id: id, plek: plek || null, vervalt: nietDoor }, sleutel);
+  if (!plek && !nietDoor && !keuze) await api.verwijderStil('gp_dagtaken', filter('afspraak'));
+  else await api.bewaarRij('gp_dagtaken', { datum: d, taak: 'afspraak', afspraak_id: id, plek: plek || null, tekst: keuze, vervalt: nietDoor }, sleutel);
+}
+
+// Snel kiezen in een keuzevak, direct vanaf het dagscherm.
+async function kiesKeuze(d, a, keuze) {
+  const filter = `datum=eq.${d}&taak=eq.afspraak&afspraak_id=eq.${a.afspraak_id}`;
+  const plek = a.plek_anders ? a.plek : null;
+  if (!keuze && !plek && !a.gaat_niet_door) await api.verwijderStil('gp_dagtaken', filter);
+  else await api.bewaarRij('gp_dagtaken', { datum: d, taak: 'afspraak', afspraak_id: a.afspraak_id, plek, tekst: keuze || null, vervalt: a.gaat_niet_door }, 'datum,taak,afspraak_id');
 }
 
 async function bewaarAfspraak(f) {
@@ -445,7 +470,8 @@ async function bewaarAfspraak(f) {
     plek: leeg('plek'), plek_wisselt: fd.get('plek_wisselt') === 'on',
     brengt_id: leeg('brengt_id'), haalt_id: leeg('haalt_id'),
     vakantie_vrij: fd.get('vakantie_vrij') === 'on', herhaal_tot: fd.get('herhaling') === 'geen' ? null : leeg('herhaal_tot'),
-    notitie: leeg('notitie')
+    notitie: leeg('notitie'),
+    keuzes: (() => { const k = String(fd.get('keuzes') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8); return k.length ? k : null; })()
   };
   if (!velden.titel) throw new Error('Vul in wat het is.');
   if (!isDatum(velden.datum)) throw new Error('Vul een datum in.');
@@ -590,7 +616,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
+  const el = e.target.closest('[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
   if (!el) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
@@ -620,6 +646,13 @@ document.addEventListener('click', async (e) => {
       if (!confirm('Deze afspraak helemaal verwijderen, ook alle eerdere en latere keren?')) return;
       await api.verwijder('gp_afspraken', 'id=eq.' + el.closest('form').dataset.id);
       vel.close(); meld('Verwijderd'); return route();
+    }
+    if ('kies' in el.dataset) {
+      const a = JSON.parse(scherm.dataset.afs || '[]').find((x) => x.afspraak_id === el.dataset.id);
+      if ((a.keuze || '') === el.dataset.kies) return;
+      el.closest('.kiesrij').querySelectorAll('[data-kies]').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+      await kiesKeuze(scherm.dataset.datum, a, el.dataset.kies);
+      return route();
     }
     if (el.dataset.keer) {
       const a = JSON.parse(scherm.dataset.afs || '[]').find((x) => x.afspraak_id === el.dataset.keer);
