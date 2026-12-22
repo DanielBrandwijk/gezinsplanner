@@ -1,0 +1,455 @@
+// Gezinsplanner: schermen en navigatie.
+import * as api from './api.js';
+import { esc, meld, lees, bewaar, vandaag, isDatum, plus, weekdag, maandagVan, WEEKDAGEN, dagNaam, kortNaam, maandKort, weeknr, tijd, groot } from './hulp.js';
+
+const scherm = document.getElementById('scherm');
+const tabs = document.getElementById('tabs');
+const naarInstellingen = document.getElementById('naarInstellingen');
+const vel = document.getElementById('vel');
+
+let personen = lees('personen', []);
+let installeer = null;
+let schermNr = 0;
+
+const TAKEN = {
+  oppas: { naam: 'Oppas', vraag: 'Wie past er op?', niemand: 'Geen oppas' },
+  brengen: { naam: 'Brengen school', vraag: 'Wie brengt de kinderen naar school?', niemand: 'Niemand nodig', tijd: true },
+  overblijf: { naam: 'Overblijf', vraag: 'Wie doet de overblijf?', niemand: 'Geen overblijf' },
+  halen: { naam: 'Halen school', vraag: 'Wie haalt de kinderen uit school?', niemand: 'Niemand nodig', tijd: true },
+  eten: { naam: 'Eten', vraag: 'Wat eten we?' }
+};
+const VOLGORDE = ['oppas', 'brengen', 'overblijf', 'halen', 'eten'];
+const VAST = ['brengen', 'overblijf', 'halen', 'eten'];
+const DAGDEEL = { hele: 'Hele dag', ochtend: 'Ochtend', middag: 'Middag' };
+const SOORTEN = { ouder: 'Ouder', kind: 'Kind', oppas: 'Oppas', anders: 'Iemand anders' };
+const KLEUREN = ['#1d6b57', '#8a3f6b', '#8a5a00', '#2f5d9e', '#6b4fa0', '#a0432a', '#2e7d7a', '#5b6870'];
+
+const ICOON = {
+  dag: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6"/>',
+  week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2M8 17h2M14 17h2"/>',
+  vast: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>'
+};
+const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICOON[n]}</svg>`;
+
+const PAGINAS = {
+  '': { naam: 'Dag', icoon: 'dag', maak: dagScherm },
+  dag: { naam: 'Dag', icoon: 'dag', maak: dagScherm },
+  week: { naam: 'Week', icoon: 'week', maak: weekScherm },
+  vast: { naam: 'Vast', icoon: 'vast', maak: vastScherm },
+  instellingen: { maak: instellingenScherm }
+};
+
+/* ---------- Personen ---------- */
+const pers = (id) => personen.find((p) => p.id === id);
+const naam = (id) => (pers(id) ? pers(id).naam : 'Nog niemand');
+const afk = (p) => p.afkorting || p.naam.slice(0, 1);
+function rondje(id, extra = '') {
+  const p = pers(id);
+  if (!p) return `<span class="p leeg ${extra}" aria-hidden="true">?</span>`;
+  return `<span class="p ${extra}" style="--k:${p.kleur}" aria-hidden="true">${esc(afk(p))}</span>`;
+}
+const kiesbaar = () => personen.filter((p) => p.actief && p.soort !== 'kind');
+
+async function laadPersonen() {
+  personen = await api.haal('gp_personen', 'select=*&order=volgorde.asc,naam.asc');
+  bewaar('personen', personen);
+}
+
+/* ---------- Gegevens: overzicht met reservekopie voor zonder internet ---------- */
+async function overzicht(van, tot) {
+  const sleutel = van + '/' + tot;
+  const kopie = lees('kopie', {});
+  try {
+    const rijen = await api.rpc('gp_overzicht', { van, tot });
+    kopie[sleutel] = { rijen, op: Date.now() };
+    const oud = Object.keys(kopie).sort((a, b) => kopie[b].op - kopie[a].op).slice(12);
+    oud.forEach((k) => delete kopie[k]);
+    bewaar('kopie', kopie);
+    return { rijen };
+  } catch (e) {
+    if (e.offline && kopie[sleutel]) return { rijen: kopie[sleutel].rijen, oud: kopie[sleutel].op };
+    throw e;
+  }
+}
+const standRegel = (oud) => (oud
+  ? `<p class="stand">Geen verbinding. Dit is de stand van ${new Date(oud).toLocaleString('nl-NL', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.</p>`
+  : `<p class="stand">Bijgewerkt om ${new Date().toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}</p>`);
+
+/* ---------- Dag ---------- */
+async function dagScherm([d]) {
+  if (!isDatum(d)) d = vandaag();
+  const nr = schermNr;
+  const v = vandaag();
+  const sub = d === v ? 'Vandaag' : d === plus(v, 1) ? 'Morgen' : d === plus(v, -1) ? 'Gisteren' : '';
+  const kop = `<div class="dagkop">
+      <a class="blader" href="#/dag/${plus(d, -1)}" aria-label="Vorige dag">‹</a>
+      <h1>${esc(groot(dagNaam(d)))}${sub ? `<small>${sub}</small>` : ''}</h1>
+      ${d === v ? '' : '<a class="naarvandaag" href="#/dag">Vandaag</a>'}
+      <a class="blader" href="#/dag/${plus(d, 1)}" aria-label="Volgende dag">›</a>
+    </div>`;
+  scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
+  const { rijen, oud } = await overzicht(d, d);
+  if (nr !== schermNr) return;
+
+  const werk = rijen.filter((r) => r.taak === 'werk');
+  const per = Object.fromEntries(rijen.filter((r) => r.taak !== 'werk').map((r) => [r.taak, r]));
+  const werker = werk.length ? naam(werk[0].wie_id) : '';
+  const regels = VOLGORDE.filter((t) => per[t] || t === 'eten').map((t) => taakRegel(t, per[t], werker));
+  const ontbreekt = VOLGORDE.filter((t) => !per[t] && t !== 'eten');
+
+  scherm.innerHTML = kop
+    + werk.map((w) => `<button class="werk" data-werk="${w.wie_id}">${rondje(w.wie_id)}<span><b>${esc(naam(w.wie_id))} werkt</b><small>${DAGDEEL[w.tekst] || ''}</small></span></button>`).join('')
+    + `<div class="kaart">${regels.join('')}</div>`
+    + `<div class="toevoegen">${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button></div>`
+    + standRegel(oud);
+  scherm.dataset.datum = d;
+  scherm.dataset.rijen = JSON.stringify(per);
+}
+
+function taakRegel(t, r, werker) {
+  if (t === 'eten') {
+    const leeg = !r || r.vervalt || !r.tekst;
+    const anders = r && r.bron === 'uitzondering' && !leeg ? '<small><span class="let">anders dan normaal</span></small>' : '';
+    return `<button class="taak" data-taak="eten"><span class="p eten" aria-hidden="true">🍲</span><span><b>${leeg ? 'Eten' : esc(r.tekst)}</b>${leeg ? '<small>Nog niet ingevuld</small>' : anders}</span></button>`;
+  }
+  let label = '';
+  if (r.waarschuwing) label = `<span class="let let-fout">${esc(naam(r.wie_id))} ${r.taak === 'oppas' ? 'is niet ingesteld' : 'werkt dan'}</span>`;
+  else if (r.bron === 'werk' && r.vervalt) label = `<span class="let">vervalt, ${esc(werker)} werkt</span>`;
+  else if (r.bron === 'werk') label = `<span class="let">omdat ${esc(werker)} werkt</span>`;
+  else if (r.bron === 'uitzondering') label = `<span class="let">${r.vervalt ? 'vervalt deze keer' : 'anders dan normaal'}</span>`;
+  const wie = r.vervalt ? '<span class="p niets" aria-hidden="true">–</span>' : rondje(r.wie_id);
+  const wieTekst = r.vervalt ? 'Niemand' : esc(naam(r.wie_id));
+  return `<button class="taak${r.vervalt ? ' uit' : ''}" data-taak="${t}">${wie}<span><b>${TAKEN[t].naam}</b><small>${wieTekst}</small>${label ? `<small>${label}</small>` : ''}</span><span class="t">${r.vervalt ? '' : tijd(r.tijd)}</span></button>`;
+}
+
+/* ---------- Week ---------- */
+async function weekScherm([d]) {
+  const ma = maandagVan(isDatum(d) ? d : vandaag());
+  const zo = plus(ma, 6);
+  const nr = schermNr;
+  const v = vandaag();
+  const kop = `<div class="dagkop">
+      <a class="blader" href="#/week/${plus(ma, -7)}" aria-label="Vorige week">‹</a>
+      <h1>Week ${weeknr(ma)}<small>${maandKort(ma)} t/m ${maandKort(zo)}</small></h1>
+      ${ma === maandagVan(v) ? '' : '<a class="naarvandaag" href="#/week">Deze week</a>'}
+      <a class="blader" href="#/week/${plus(ma, 7)}" aria-label="Volgende week">›</a>
+    </div>`;
+  scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
+  const { rijen, oud } = await overzicht(ma, zo);
+  if (nr !== schermNr) return;
+
+  const dagen = [];
+  for (let i = 0; i < 7; i++) {
+    const dag = plus(ma, i);
+    const r = rijen.filter((x) => x.datum === dag);
+    const vind = (t) => r.find((x) => x.taak === t);
+    const wie = ['brengen', 'overblijf', 'halen'].map((t) => {
+      const x = vind(t);
+      if (!x) return '';
+      if (x.vervalt) return `<span class="p klein niets" title="${TAKEN[t].naam}: niemand">–</span>`;
+      return `<span title="${TAKEN[t].naam}: ${esc(naam(x.wie_id))}">${rondje(x.wie_id, 'klein')}</span>`;
+    }).join('');
+    const notities = [];
+    r.filter((x) => x.taak === 'werk').forEach((x) => notities.push(`${esc(naam(x.wie_id))} werkt (${(DAGDEEL[x.tekst] || '').toLowerCase()})`));
+    const op = vind('oppas');
+    if (op && !op.vervalt) notities.push(`${esc(naam(op.wie_id))} passen op`);
+    const eten = vind('eten');
+    if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
+    if (r.some((x) => x.waarschuwing)) notities.push('<span class="let let-fout">let op</span>');
+    dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || '<small>Geen vaste taken</small>'}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
+  }
+  scherm.innerHTML = kop
+    + '<p class="legenda">Rondjes: brengen, overblijf, halen. Tik op een dag om iets te wijzigen.</p>'
+    + `<div class="kaart">${dagen.join('')}</div>` + standRegel(oud);
+}
+
+/* ---------- Vaste week ---------- */
+async function vastScherm() {
+  const nr = schermNr;
+  const v = vandaag();
+  scherm.innerHTML = '<h1>Vaste week</h1><p class="leegte">Even laden…</p>';
+  const regels = await api.haal('gp_ritme', `select=*&or=(tot.is.null,tot.gte.${v})&order=vanaf.asc`);
+  if (nr !== schermNr) return;
+  const geldig = (wd, t) => {
+    const r = regels.filter((x) => x.weekdag === wd && x.taak === t);
+    return r.filter((x) => x.vanaf <= v).at(-1) || r[0] || null;
+  };
+  const rijen = [1, 2, 3, 4, 5, 6, 7].map((wd) => `<tr><td>${WEEKDAGEN[wd].slice(0, 2)}</td>${VAST.map((t) => {
+    const r = geldig(wd, t);
+    let inhoud = '<span aria-hidden="true">–</span>';
+    if (r && t === 'eten') inhoud = esc(r.tekst || '');
+    else if (r) inhoud = `${rondje(r.wie_id, 'klein')}<span>${tijd(r.tijd)}</span>`;
+    if (r && r.vanaf > v) inhoud += `<span>vanaf ${esc(maandKort(r.vanaf))}</span>`;
+    const label = `${TAKEN[t].naam} op ${WEEKDAGEN[wd]}: ${r ? (t === 'eten' ? r.tekst : naam(r.wie_id)) : 'niets'}`;
+    return `<td><button class="cel" data-wd="${wd}" data-taak="${t}" aria-label="${esc(label)}">${inhoud}</button></td>`;
+  }).join('')}</tr>`).join('');
+  scherm.innerHTML = `<h1>Vaste week</h1>
+    <p class="klein">Zo gaat het normaal. Tik op een vakje om het voor elke week te veranderen. Werkdagen en uitzonderingen zet je bij Dag.</p>
+    <div class="kaart"><table class="vast"><thead><tr><th></th>${VAST.map((t) => `<th>${TAKEN[t].naam.replace(' school', '')}</th>`).join('')}</tr></thead><tbody>${rijen}</tbody></table></div>`;
+  scherm.dataset.regels = JSON.stringify(VAST.flatMap((t) => [1, 2, 3, 4, 5, 6, 7].map((wd) => [wd + t, geldig(wd, t)])));
+}
+
+/* ---------- Instellingen ---------- */
+async function instellingenScherm() {
+  await laadPersonen().catch(() => { /* zonder verbinding: bewaarde lijst */ });
+  scherm.innerHTML = `<h1 style="margin-bottom:1rem">Instellingen</h1>
+    <section class="kaart vol"><h2>Personen</h2>
+      ${personen.map((p) => `<button class="persoon" data-persoon="${p.id}">${rondje(p.id)}<span><b>${esc(p.naam)}</b><small>${SOORTEN[p.soort]}${p.actief ? '' : ', verborgen'}${p.user_id ? ', heeft een account' : ''}</small></span></button>`).join('')}
+      <button class="knop licht breed" data-persoon="">Persoon toevoegen</button>
+    </section>
+    <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
+      <button class="knop licht" data-doe="uitloggen">Uitloggen</button></section>
+    ${installeer ? '<button class="knop breed" data-doe="installeer">Zet de planner op je telefoon</button>' : ''}`;
+}
+
+/* ---------- Onderblad ---------- */
+const radio = (naamVeld, waarde, aan, inhoud) => `<label><input type="radio" name="${naamVeld}" value="${esc(waarde)}" ${aan ? 'checked' : ''}><span>${inhoud}</span></label>`;
+function openVel(html) {
+  vel.innerHTML = html;
+  vel.showModal();
+}
+
+// modus 'dag': één datum, met keuze alleen deze dag of elke week. modus 'vast': elke week vanaf datum d.
+function taakVel(d, t, r, modus = 'dag') {
+  const T = TAKEN[t];
+  let velden;
+  if (t === 'eten') {
+    velden = `<label class="veld">${T.vraag}<input name="tekst" maxlength="80" value="${esc(r && !r.vervalt ? r.tekst || '' : '')}" placeholder="Bijvoorbeeld soep" autocomplete="off"><small>Leeg laten mag.</small></label>`;
+  } else {
+    const huidig = r ? (r.vervalt ? 'niemand' : r.wie_id) : '';
+    velden = `<fieldset><legend>${T.vraag}</legend><div class="keuzes">
+        ${kiesbaar().map((p) => radio('wie', p.id, huidig === p.id, rondje(p.id, 'klein') + esc(p.naam))).join('')}
+        ${radio('wie', 'niemand', huidig === 'niemand', T.niemand)}
+      </div></fieldset>`
+      + (T.tijd ? `<label class="veld">Hoe laat?<input name="tijd" type="time" value="${tijd(r && r.tijd)}"></label>` : '');
+  }
+  const kop = modus === 'vast' ? `${T.naam}, elke ${WEEKDAGEN[weekdag(d)]}` : `${T.naam}, ${dagNaam(d)}`;
+  const scope = modus === 'vast' || t === 'oppas' ? `<input type="hidden" name="scope" value="${modus}">`
+    : `<fieldset><legend>Voor wanneer?</legend><div class="keuzes twee">${radio('scope', 'dag', true, 'Alleen deze dag')}${radio('scope', 'vast', false, 'Elke ' + WEEKDAGEN[weekdag(d)])}</div></fieldset>`;
+  const terug = modus === 'dag' && r && r.bron === 'uitzondering' ? '<button type="button" class="knop licht" data-doe="normaal">Terug naar normaal</button>' : '';
+  const uitleg = modus === 'vast' ? `<p class="klein">Geldt vanaf ${esc(dagNaam(d))}. Eerdere weken blijven zoals ze waren.</p>` : '';
+  openVel(`<form data-form="taak" data-datum="${d}" data-taak="${t}">
+      <h2 id="velKop">${esc(groot(kop))}</h2>${velden}${scope}${uitleg}
+      <p class="foutregel" role="alert"></p>
+      <div class="knoppen"><button class="knop">Opslaan</button>${terug}<button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </form>`);
+}
+
+async function werkVel(d, wieId) {
+  const bestaand = await api.haal('gp_afspraken', `select=id,wie_id,dagdeel&soort=eq.werk&datum=eq.${d}`);
+  const w = bestaand.find((x) => x.wie_id === wieId) || null;
+  const ouders = personen.filter((p) => p.actief && p.soort === 'ouder');
+  const kies = w ? w.wie_id : lees('werker', ouders[0] && ouders[0].id);
+  openVel(`<form data-form="werk" data-datum="${d}" data-id="${w ? w.id : ''}">
+      <h2 id="velKop">Werkdag, ${esc(dagNaam(d))}</h2>
+      <fieldset><legend>Wie werkt?</legend><div class="keuzes twee">${ouders.map((p) => radio('wie', p.id, kies === p.id, rondje(p.id, 'klein') + esc(p.naam))).join('')}</div></fieldset>
+      <fieldset><legend>Hoe lang?</legend><div class="keuzes drie">${Object.entries(DAGDEEL).map(([k, l]) => radio('dagdeel', k, (w ? w.dagdeel : 'hele') === k, l)).join('')}</div></fieldset>
+      <p class="klein">De overblijf vervalt dan vanzelf. Bij een hele dag passen opa en oma op en brengen en halen zij. Bij een halve dag zie je een waarschuwing als er iets botst.</p>
+      <p class="foutregel" role="alert"></p>
+      <div class="knoppen"><button class="knop">Opslaan</button>${w ? '<button type="button" class="knop gevaar" data-doe="werkweg">Verwijderen</button>' : ''}<button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </form>`);
+}
+
+function persoonVel(p) {
+  const nieuw = !p;
+  p = p || { naam: '', afkorting: '', soort: 'anders', kleur: KLEUREN[personen.length % KLEUREN.length], actief: true };
+  openVel(`<form data-form="persoon" data-id="${nieuw ? '' : p.id}">
+      <h2 id="velKop">${nieuw ? 'Persoon toevoegen' : esc(p.naam)}</h2>
+      <label class="veld">Naam<input name="naam" required maxlength="40" value="${esc(p.naam)}" autocomplete="off"></label>
+      <label class="veld">Letters in het rondje<input name="afkorting" maxlength="3" value="${esc(p.afkorting || '')}" autocomplete="off"><small>1 tot 3 tekens. Leeg: de eerste letter van de naam.</small></label>
+      <fieldset><legend>Wie is het?</legend><div class="keuzes twee">${Object.entries(SOORTEN).map(([k, l]) => radio('soort', k, p.soort === k, l)).join('')}</div></fieldset>
+      <fieldset><legend>Kleur</legend><div class="kleuren">${KLEUREN.map((k) => `<label><input type="radio" name="kleur" value="${k}" ${p.kleur === k ? 'checked' : ''} aria-label="Kleur ${k}"><span style="--k:${k}"></span></label>`).join('')}</div></fieldset>
+      ${nieuw ? '' : `<label class="veld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="actief" ${p.actief ? 'checked' : ''} style="width:24px;height:24px;min-height:0;margin:0">Laten zien bij het kiezen</label>`}
+      <p class="foutregel" role="alert"></p>
+      <div class="knoppen"><button class="knop">Opslaan</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </form>`);
+}
+
+/* ---------- Opslaan ---------- */
+async function bewaarTaak(f) {
+  const d = f.dataset.datum;
+  const t = f.dataset.taak;
+  const fd = new FormData(f);
+  const wie = fd.get('wie');
+  if (t !== 'eten' && !wie) throw new Error('Kies eerst wie het doet.');
+  const tekst = String(fd.get('tekst') || '').trim();
+  const leeg = t === 'eten' ? !tekst : wie === 'niemand';
+  const rij = { wie_id: t === 'eten' || leeg ? null : wie, tijd: fd.get('tijd') || null, tekst: t === 'eten' ? tekst || null : null };
+  if (fd.get('scope') === 'vast') {
+    await api.rpc('gp_zet_vast', { p_weekdag: weekdag(d), p_taak: t, p_vanaf: d, p_wie: rij.wie_id, p_tijd: rij.tijd, p_tekst: rij.tekst, p_leeg: leeg });
+  } else {
+    await api.bewaarRij('gp_dagtaken', { datum: d, taak: t, afspraak_id: null, ...rij, plek: null, vervalt: leeg }, 'datum,taak,afspraak_id');
+  }
+}
+
+async function bewaarWerk(f) {
+  const fd = new FormData(f);
+  const velden = { wie_id: fd.get('wie'), dagdeel: fd.get('dagdeel') };
+  if (!velden.wie_id) throw new Error('Kies wie er werkt.');
+  bewaar('werker', velden.wie_id);
+  if (f.dataset.id) await api.wijzig('gp_afspraken', 'id=eq.' + f.dataset.id, velden);
+  else await api.voegToe('gp_afspraken', { titel: 'Werk', soort: 'werk', datum: f.dataset.datum, ...velden });
+}
+
+async function bewaarPersoon(f) {
+  const fd = new FormData(f);
+  const velden = {
+    naam: String(fd.get('naam')).trim(),
+    afkorting: String(fd.get('afkorting') || '').trim() || null,
+    soort: fd.get('soort'),
+    kleur: fd.get('kleur') || KLEUREN[7]
+  };
+  if (!velden.naam) throw new Error('Vul een naam in.');
+  if (f.dataset.id) await api.wijzig('gp_personen', 'id=eq.' + f.dataset.id, { ...velden, actief: fd.get('actief') === 'on' });
+  else await api.voegToe('gp_personen', { ...velden, volgorde: Math.max(0, ...personen.map((p) => p.volgorde)) + 1 });
+  await laadPersonen();
+}
+
+/* ---------- Inloggen ---------- */
+function buitenScherm(html) {
+  tabs.hidden = true;
+  naarInstellingen.hidden = true;
+  scherm.innerHTML = `<div class="welkom"><img src="icons/icon-192.png" alt="" width="88" height="88">${html}</div>`;
+}
+
+function inlogScherm(fout = '') {
+  buitenScherm(`<h1>Gezinsplanner</h1><p>Wie brengt, wie haalt en wat we eten</p>
+    <form class="kaart" data-form="inloggen">
+      <label class="veld">E-mailadres<input name="mail" type="email" required autocomplete="username" value="${esc(lees('mail', ''))}"></label>
+      <label class="veld">Wachtwoord<input name="wachtwoord" type="password" required autocomplete="current-password"><small>Hetzelfde als in Leeshoek</small></label>
+      <p class="foutregel" role="alert">${esc(fout)}</p>
+      <button class="knop breed">Inloggen</button>
+    </form>`);
+}
+
+function geenToegang() {
+  buitenScherm(`<h1>Geen toegang</h1><p>Dit account (${esc(api.mijnMail())}) hoort niet bij de gezinsplanner.</p>
+    <button class="knop licht breed" data-doe="uitloggen">Uitloggen</button>`);
+}
+
+/* ---------- Navigatie ---------- */
+function toonTabs(huidig) {
+  tabs.hidden = false;
+  naarInstellingen.hidden = false;
+  const actief = huidig === '' ? 'dag' : huidig;
+  tabs.innerHTML = ['dag', 'week', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(ICOON[k] ? k : 'dag')}<span>${PAGINAS[k].naam}</span></a>`).join('');
+}
+
+async function route() {
+  schermNr++;
+  if (vel.open) vel.close();
+  delete scherm.dataset.datum;
+  delete scherm.dataset.rijen;
+  delete scherm.dataset.regels;
+  if (!api.ingelogd()) return inlogScherm();
+  const [pagina = '', ...delen] = location.hash.replace(/^#\/?/, '').split('/');
+  const P = PAGINAS[pagina] || PAGINAS[''];
+  scherm.dataset.pagina = pagina;
+  toonTabs(PAGINAS[pagina] ? pagina : '');
+  try {
+    await P.maak(delen);
+  } catch (e) {
+    toonFout(e);
+  }
+}
+
+function toonFout(e) {
+  if (e.uitgelogd) return inlogScherm('Log opnieuw in.');
+  scherm.innerHTML = `<div class="kaart vol"><h2>Dit lukte niet</h2><p>${esc(e.message)}</p><button class="knop" data-doe="opnieuw">Opnieuw proberen</button></div>`;
+}
+
+async function start() {
+  if (!api.ingelogd()) return inlogScherm();
+  try {
+    await laadPersonen();
+  } catch (e) {
+    if (e.uitgelogd) return inlogScherm('Log opnieuw in.');
+    if (!e.offline || !personen.length) return toonFout(e);
+  }
+  if (!personen.length) return geenToegang();
+  route();
+}
+
+/* ---------- Gebeurtenissen ---------- */
+async function verwerkFormulier(f) {
+  const knop = f.querySelector('button:not([type="button"])');
+  const fout = f.querySelector('.foutregel');
+  if (fout) fout.textContent = '';
+  knop.disabled = true;
+  try {
+    const soort = f.dataset.form;
+    if (soort === 'inloggen') {
+      const mail = f.mail.value.trim();
+      await api.inloggen(mail, f.wachtwoord.value);
+      bewaar('mail', mail);
+      return start();
+    }
+    if (soort === 'taak') await bewaarTaak(f);
+    if (soort === 'werk') await bewaarWerk(f);
+    if (soort === 'persoon') await bewaarPersoon(f);
+    vel.close();
+    meld('Opgeslagen');
+    route();
+  } catch (e) {
+    if (e.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); }
+    if (fout) fout.textContent = e.message; else meld(e.message, true);
+  } finally {
+    knop.disabled = false;
+  }
+}
+
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('form[data-form]');
+  if (!f) return;
+  e.preventDefault();
+  verwerkFormulier(f);
+});
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon]');
+  if (!el) return;
+  try {
+    if (el.dataset.doe === 'sluit') return vel.close();
+    if (el.dataset.doe === 'opnieuw') return start();
+    if (el.dataset.doe === 'uitloggen') { await api.uitloggen(); bewaar('kopie', null); return inlogScherm(); }
+    if (el.dataset.doe === 'installeer') { installeer.prompt(); installeer = null; return; }
+    if (el.dataset.doe === 'normaal') {
+      const f = el.closest('form');
+      await api.verwijderStil('gp_dagtaken', `datum=eq.${f.dataset.datum}&taak=eq.${f.dataset.taak}&afspraak_id=is.null`);
+      vel.close(); meld('Weer zoals normaal'); return route();
+    }
+    if (el.dataset.doe === 'werkweg') {
+      await api.verwijder('gp_afspraken', 'id=eq.' + el.closest('form').dataset.id);
+      vel.close(); meld('Werkdag verwijderd'); return route();
+    }
+    if (el.dataset.wd) {
+      const wd = Number(el.dataset.wd);
+      const regels = Object.fromEntries(JSON.parse(scherm.dataset.regels || '[]'));
+      const v = vandaag();
+      return taakVel(plus(v, (wd - weekdag(v) + 7) % 7), el.dataset.taak, regels[wd + el.dataset.taak], 'vast');
+    }
+    if (el.dataset.taak && scherm.dataset.datum && !el.closest('dialog')) {
+      const per = JSON.parse(scherm.dataset.rijen || '{}');
+      return taakVel(scherm.dataset.datum, el.dataset.taak, per[el.dataset.taak] || null);
+    }
+    if ('werk' in el.dataset && scherm.dataset.datum) return await werkVel(scherm.dataset.datum, el.dataset.werk);
+    if ('persoon' in el.dataset) return persoonVel(pers(el.dataset.persoon));
+  } catch (fout) {
+    if (fout.uitgelogd) return inlogScherm('Log opnieuw in.');
+    meld(fout.message, true);
+  }
+});
+
+// Tik naast het onderblad sluit het.
+vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
+
+// Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast'].includes(scherm.dataset.pagina)) route();
+});
+
+window.addEventListener('hashchange', route);
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installeer = e; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* zonder werkt de app ook */ });
+
+start();
