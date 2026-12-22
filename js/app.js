@@ -247,7 +247,7 @@ async function dagScherm([d]) {
   }).join('');
   const kop = `<div class="dagkop">
       <div class="dagtitel"><small>${sub || '&nbsp;'}</small><h1>${esc(groot(dagNaam(d)))}</h1></div>
-      ${d === v ? '' : '<a class="naarvandaag" href="#/dag">Vandaag</a>'}
+      ${d === v ? '' : '<a class="naarvandaag" href="#/dag"><span aria-hidden="true">↩</span>Vandaag</a>'}
     </div>
     <nav class="strook" aria-label="Andere dag"><a class="blader" href="#/dag/${plus(d, -7)}" aria-label="Week terug">‹</a>${strook}<a class="blader" href="#/dag/${plus(d, 7)}" aria-label="Week verder">›</a></nav>`;
   scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
@@ -479,7 +479,7 @@ async function weekScherm([d]) {
   const kop = `<div class="dagkop">
       <a class="blader" href="#/week/${plus(ma, -7)}" aria-label="Vorige week">‹</a>
       <h1>Week ${weeknr(ma)}<small>${maandKort(ma)} t/m ${maandKort(zo)}</small></h1>
-      ${ma === maandagVan(v) ? '' : '<a class="naarvandaag" href="#/week">Deze week</a>'}
+      ${ma === maandagVan(v) ? '' : '<a class="naarvandaag" href="#/week"><span aria-hidden="true">↩</span>Deze week</a>'}
       <a class="blader" href="#/week/${plus(ma, 7)}" aria-label="Volgende week">›</a>
     </div>`;
   scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';

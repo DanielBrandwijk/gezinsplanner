@@ -12,6 +12,8 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.Switch
+import android.widget.RadioGroup
+import android.widget.RadioButton
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.EditText
@@ -128,6 +130,24 @@ class MainActivity : Activity() {
             }
         }
         lijst.addView(schakel)
+
+        tekst("Weergave van de widget", 16f, true)
+        val groep = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        for ((code, label) in listOf("auto" to "Automatisch", "licht" to "Licht", "donker" to "Donker")) {
+            groep.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label
+                textSize = 16f
+                isChecked = Api.thema == code
+                setPadding(0, (12 * dp).toInt(), (16 * dp).toInt(), (12 * dp).toInt())
+                setOnClickListener {
+                    Api.thema = code
+                    scope.launch { PlannerWidget().updateAll(this@MainActivity) }
+                }
+            })
+        }
+        lijst.addView(groep)
+        tekst("Automatisch volgt de instelling van je telefoon.", 14f)
 
         val beheer = AppWidgetManager.getInstance(this)
         val heeftWidget = beheer.getAppWidgetIds(ComponentName(this, WidgetOntvanger::class.java)).isNotEmpty()

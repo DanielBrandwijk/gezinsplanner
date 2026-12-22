@@ -25,6 +25,9 @@ object Api {
     val ingelogd get() = opslag.contains("refresh")
     val mail get() = opslag.getString("mail", "")!!
     val mijnId get() = opslag.getString("id", "")!!
+    var thema: String
+        get() = opslag.getString("thema", "auto")!!
+        set(v) { opslag.edit().putString("thema", v).apply() }
     var meldingen: Boolean
         get() = opslag.getBoolean("meldingen", true)
         set(v) { opslag.edit().putBoolean("meldingen", v).apply() }
@@ -82,7 +85,8 @@ object Api {
 
     fun uitloggen() {
         val melding = opslag.getBoolean("meldingen", true)
-        opslag.edit().clear().putBoolean("meldingen", melding).commit()
+        val th = thema
+        opslag.edit().clear().putBoolean("meldingen", melding).putString("thema", th).commit()
     }
 
     /** Deze telefoon aanmelden voor berichten na een wijziging. */

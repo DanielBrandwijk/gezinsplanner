@@ -294,3 +294,8 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .stipjes { display: inline-flex; gap: 2px; margin-right: 5px; vertical-align: 1px; }
 .stipjes i { width: 9px; height: 9px; border-radius: 50%; background: var(--k); }
 .stipjes:empty { display: none; }
+/* Knop terug naar vandaag: rustig pilletje rechts naast de titel */
+.dagtitel { flex: 1; min-width: 0; }
+.naarvandaag, .blader.naarvandaag { display: inline-flex; align-items: center; gap: 6px; align-self: center; min-height: 40px; padding: 0 14px; font-size: .9rem; font-weight: 600; text-decoration: none; white-space: nowrap; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--kaart)); border: 0; border-radius: 999px; box-shadow: none; }
+.naarvandaag span { font-size: 1rem; line-height: 1; }
+.naarvandaag:active { background: color-mix(in srgb, var(--accent) 22%, var(--kaart)); }

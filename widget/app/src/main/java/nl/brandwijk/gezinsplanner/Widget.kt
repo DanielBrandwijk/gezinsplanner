@@ -50,14 +50,21 @@ import androidx.glance.color.ColorProvider as DagNacht
 
 const val PLANNER = "https://danielbrandwijk.github.io/gezinsplanner/"
 
-private val ACHTER = DagNacht(day = Color(0xFFFBF9F6), night = Color(0xFF1F1C19))
-private val TEKST = DagNacht(day = Color(0xFF2B2622), night = Color(0xFFF1EBE4))
-private val ZACHT = DagNacht(day = Color(0xFF8A7F74), night = Color(0xFFB2A698))
-private val ACCENT = DagNacht(day = Color(0xFF2A6B72), night = Color(0xFF7FC4C9))
-private val ROOD = DagNacht(day = Color(0xFFB3261E), night = Color(0xFFFF8A80))
-private val GOUD = DagNacht(day = Color(0xFFB07800), night = Color(0xFFF2C14E))
-private val TINT = DagNacht(day = Color(0xFFEFE8DF), night = Color(0xFF332D27))
+private val ACHTER: ColorProvider get() = thema(0xFFFBF9F6, 0xFF1F1C19)
+private val TEKST: ColorProvider get() = thema(0xFF2B2622, 0xFFF1EBE4)
+private val ZACHT: ColorProvider get() = thema(0xFF8A7F74, 0xFFB2A698)
+private val ACCENT: ColorProvider get() = thema(0xFF2A6B72, 0xFF7FC4C9)
+private val ROOD: ColorProvider get() = thema(0xFFB3261E, 0xFFFF8A80)
+private val GOUD: ColorProvider get() = thema(0xFFB07800, 0xFFF2C14E)
+private val TINT: ColorProvider get() = thema(0xFFEFE8DF, 0xFF332D27)
 private val WIT = ColorProvider(Color.White)
+
+// Licht, donker of automatisch (zoals de telefoon), gekozen in de app.
+private fun thema(dag: Long, nacht: Long): ColorProvider = when (Api.thema) {
+    "licht" -> ColorProvider(Color(dag))
+    "donker" -> ColorProvider(Color(nacht))
+    else -> DagNacht(day = Color(dag), night = Color(nacht))
+}
 
 private val NL = Locale.forLanguageTag("nl-NL")
 private fun dagNaam(d: LocalDate) = d.format(DateTimeFormatter.ofPattern("EEE d MMM", NL)).replace(".", "")
