@@ -327,3 +327,14 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 @keyframes veegLinks { from { transform: translateX(36px); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes veegRechts { from { transform: translateX(-36px); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #scherm[data-veeg] { animation: none; } }
+
+/* Ideeën: nog niet zeker */
+.kaart.ideeen { border: 2px dashed var(--rand); box-shadow: none; background: transparent; }
+.idee { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--lijn); }
+.idee:first-child { border-top: 0; }
+.ideetekst { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; padding: 0; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.ideetekst span { display: flex; flex-direction: column; min-width: 0; }
+.ideetekst small { color: var(--zacht); }
+.ideeknoppen { display: flex; gap: 6px; flex-shrink: 0; }
+.ideeknoppen .knop { min-height: 40px; padding: 4px 12px; font-size: .9rem; }
+.ideetje { color: var(--zacht); font-style: italic; }
