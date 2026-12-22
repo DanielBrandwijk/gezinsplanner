@@ -291,3 +291,6 @@ main > h2, .sec { margin: 18px 6px 8px; font-size: .78rem; font-weight: 700; let
 .themakeuze button { min-height: 48px; font: inherit; font-weight: 600; color: var(--tekst); background: var(--achter); border: 1px solid var(--rand); border-radius: 12px; cursor: pointer; }
 .themakeuze button[aria-pressed="true"] { color: var(--opaccent); background: var(--accent); border-color: var(--accent); }
 form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
+.stipjes { display: inline-flex; gap: 2px; margin-right: 5px; vertical-align: 1px; }
+.stipjes i { width: 9px; height: 9px; border-radius: 50%; background: var(--k); }
+.stipjes:empty { display: none; }

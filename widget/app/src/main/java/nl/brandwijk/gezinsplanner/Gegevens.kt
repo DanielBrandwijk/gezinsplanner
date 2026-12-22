@@ -35,12 +35,19 @@ object Gegevens {
         val van = LocalDate.now()
         val tot = van.plusDays(1)
         val args = JSONObject().put("van", van.toString()).put("tot", tot.toString())
-        val personen = Api.rijen("gp_personen?select=id,naam,afkorting,kleur").lijst().associateBy { it.getString("id") }
+        val personen = Api.rijen("gp_personen?select=id,naam,afkorting,kleur,soort").lijst().associateBy { it.getString("id") }
         val ov = Api.rpc("gp_overzicht", args).lijst()
         val ag = Api.rpc("gp_agenda", args).lijst()
         val todos = Api.rijen("gp_todo?select=tekst,wie_id,datum&klaar=is.false&datum=lte.$tot&order=datum.asc").lijst()
 
         fun naam(id: String?) = id?.let { personen[it]?.s("naam") }
+        // Bij samen: meervoud, "brengen" in plaats van "brengt".
+        fun vervoeg(id: String?, zin: String): String {
+            if (id?.let { personen[it]?.s("soort") } != "samen") return zin
+            val eerste = zin.substringBefore(" ")
+            val mv = mapOf("brengt" to "brengen", "haalt" to "halen", "doet" to "doen")[eerste] ?: return zin
+            return mv + zin.removePrefix(eerste)
+        }
         fun rondje(id: String?): Pair<String?, String?> {
             val p = id?.let { personen[it] } ?: return null to null
             return p.s("kleur") to (p.s("afkorting") ?: p.s("naam")?.take(1))
@@ -71,7 +78,7 @@ object Gegevens {
                 if (r.optBoolean("vervalt")) continue
                 val (k, a) = rondje(r.s("wie_id"))
                 val t = tijd(r.s("tijd"))
-                lijn += (t ?: STANDAARD[taak]!!) to Rij("taak", t, false, k, a, "${naam(r.s("wie_id")) ?: "Iemand"} $zin", null, r.optBoolean("waarschuwing"), null)
+                lijn += (t ?: STANDAARD[taak]!!) to Rij("taak", t, false, k, a, "${naam(r.s("wie_id")) ?: "Iemand"} ${vervoeg(r.s("wie_id"), zin)}", null, r.optBoolean("waarschuwing"), null)
             }
             ag.filter { it.s("datum") == ds && !it.optBoolean("gaat_niet_door") }
                 .filter { val k = it.optJSONArray("keuzes"); k == null || k.length() == 0 || it.s("keuze") != null }
@@ -82,8 +89,8 @@ object Gegevens {
                     val onderTekst = listOfNotNull(
                         if (laatste) "tot ${tijd(a.s("eind_tijd"))}" else null,
                         a.s("plek") ?: if (a.optBoolean("plek_wisselt")) "plek nog invullen" else null,
-                        naam(a.s("brengt_id"))?.let { "$it brengt" },
-                        naam(a.s("haalt_id"))?.let { "$it haalt" }
+                        naam(a.s("brengt_id"))?.let { "$it ${vervoeg(a.s("brengt_id"), "brengt")}" },
+                        naam(a.s("haalt_id"))?.let { "$it ${vervoeg(a.s("haalt_id"), "haalt")}" }
                     ).joinToString(" · ").ifBlank { null }
                     val titel = a.s("titel").orEmpty() + (a.s("keuze")?.let { ": $it" } ?: "") + (if (n > 1) " (dag $nr/$n)" else "")
                     val t = if (laatste) tijd(a.s("eind_tijd")) else tijd(a.s("vertrek") ?: a.s("begin_tijd"))
