@@ -41,3 +41,60 @@ export function bewaar(sleutel, waarde) {
     else localStorage.setItem('gezinsplanner.' + sleutel, JSON.stringify(waarde));
   } catch (e) { /* opslag vol of uitgeschakeld */ }
 }
+
+// Foto of screenshot verkleinen tot een jpg die nog goed leesbaar is.
+export async function verklein(bestand, max = 2000) {
+  let beeld;
+  try { beeld = await createImageBitmap(bestand); } catch (e) { throw new Error('Deze afbeelding kan niet worden geopend. Kies een foto of screenshot (jpg of png).'); }
+  try {
+    const f = Math.min(1, max / Math.max(beeld.width, beeld.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(beeld.width * f));
+    c.height = Math.max(1, Math.round(beeld.height * f));
+    c.getContext('2d').drawImage(beeld, 0, 0, c.width, c.height);
+    const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+    if (!b) throw new Error('Deze afbeelding kan niet worden verwerkt.');
+    return b;
+  } finally { beeld.close(); }
+}
+
+// Dicteren met de spraakherkenning van de telefoon. Zonder ondersteuning verschijnt er geen knop.
+const Spraak = window.SpeechRecognition || window.webkitSpeechRecognition;
+export const kanDicteren = !!Spraak;
+let luister = null;
+export function stopDicteren() { if (luister) luister.stop(); }
+export function dicteer(knop, veld) {
+  if (luister) { luister.stop(); return; }
+  const r = new Spraak();
+  r.lang = 'nl-NL';
+  r.interimResults = true;
+  r.continuous = false; // per zin; tik nog eens om verder te praten
+  const begin = veld.value ? veld.value.replace(/\s*$/, veld.value.trim() ? ' ' : '') : '';
+  const max = veld.maxLength > 0 ? veld.maxLength : 4000;
+  let vast = '';
+  const zet = (tekst) => { veld.value = (begin + tekst).slice(0, max); };
+  r.onresult = (e) => {
+    let tussen = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) vast += t; else tussen += t;
+    }
+    zet(vast + tussen);
+  };
+  r.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') meld('Geef de app toestemming om de microfoon te gebruiken.', true);
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') meld('Dicteren lukte niet. Probeer het nog eens.', true);
+  };
+  r.onend = () => {
+    if (vast) zet(vast.charAt(0).toUpperCase() + vast.slice(1));
+    luister = null;
+    knop.classList.remove('aan');
+    knop.setAttribute('aria-pressed', 'false');
+    knop.setAttribute('aria-label', 'Inspreken');
+  };
+  luister = r;
+  knop.classList.add('aan');
+  knop.setAttribute('aria-pressed', 'true');
+  knop.setAttribute('aria-label', 'Stoppen met inspreken');
+  try { r.start(); } catch (e) { luister = null; knop.classList.remove('aan'); meld('Dicteren lukte niet.', true); }
+}

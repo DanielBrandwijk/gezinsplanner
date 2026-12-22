@@ -1,6 +1,6 @@
 // Gezinsplanner: schermen en navigatie.
 import * as api from './api.js';
-import { esc, meld, lees, bewaar, vandaag, isDatum, plus, weekdag, maandagVan, WEEKDAGEN, dagNaam, kortNaam, maandKort, weeknr, tijd, groot } from './hulp.js';
+import { verklein, kanDicteren, dicteer, stopDicteren, esc, meld, lees, bewaar, vandaag, isDatum, plus, weekdag, maandagVan, WEEKDAGEN, dagNaam, kortNaam, maandKort, weeknr, tijd, groot } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
 const tabs = document.getElementById('tabs');
@@ -28,7 +28,8 @@ const KLEUREN = ['#1d6b57', '#8a3f6b', '#8a5a00', '#2f5d9e', '#6b4fa0', '#a0432a
 const ICOON = {
   dag: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6"/>',
   week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2M8 17h2M14 17h2"/>',
-  vast: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>'
+  vast: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>',
+  todo: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>'
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICOON[n]}</svg>`;
 
@@ -37,6 +38,7 @@ const PAGINAS = {
   dag: { naam: 'Dag', icoon: 'dag', maak: dagScherm },
   week: { naam: 'Week', icoon: 'week', maak: weekScherm },
   vast: { naam: 'Vast', icoon: 'vast', maak: vastScherm },
+  todo: { naam: 'To-do', icoon: 'todo', maak: todoScherm },
   instellingen: { maak: instellingenScherm }
 };
 
@@ -78,6 +80,107 @@ const standRegel = (oud) => (oud
   ? `<p class="stand">Geen verbinding. Dit is de stand van ${new Date(oud).toLocaleString('nl-NL', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.</p>`
   : `<p class="stand">Bijgewerkt om ${new Date().toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}</p>`);
 
+/* ---------- Nieuw: wat de ander heeft toegevoegd of gewijzigd ---------- */
+async function haalNieuws() {
+  const [gezien] = await api.haal('gp_gezien', 'select=tot');
+  const tot = gezien ? gezien.tot : new Date(Date.now() - 7 * 864e5).toISOString();
+  return api.haal('gp_nieuws', `select=*&door=neq.${api.mijnId()}&wanneer=gt.${encodeURIComponent(tot)}&order=wanneer.desc&limit=40`);
+}
+async function telNieuws() {
+  try {
+    const n = (await haalNieuws()).length;
+    const el = document.getElementById('teller');
+    if (el) { el.textContent = n > 9 ? '9+' : String(n); el.hidden = !n; el.setAttribute('aria-label', n + ' nieuw'); }
+  } catch (e) { /* geen verbinding: geen teller */ }
+}
+const doorNaam = (uid) => { const p = personen.find((x) => x.user_id === uid); return p ? p.naam : 'De ander'; };
+function nieuwsKaart(items) {
+  if (!items.length) return '';
+  const regels = items.slice(0, 12).map((n) => `<a class="nieuwregel" href="#/dag/${n.datum || vandaag()}"><span>${esc(n.tekst)}</span><small>${esc(doorNaam(n.door))}, ${new Date(n.wanneer).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></a>`).join('');
+  return `<section class="nieuw" aria-label="Nieuw"><div class="nieuwkop"><b>Nieuw (${items.length})</b><button class="knop licht" data-doe="gezien" data-tot="${esc(items[0].wanneer)}">Gezien</button></div>${regels}${items.length > 12 ? `<p class="klein">En nog ${items.length - 12} meer.</p>` : ''}</section>`;
+}
+
+/* ---------- To-do ---------- */
+const todoRegel = (t) => `<div class="todo${t.klaar ? ' klaar' : ''}">
+    <button class="vinkje" data-vink="${t.id}" aria-pressed="${t.klaar}" aria-label="${t.klaar ? 'Weer openzetten' : 'Afvinken'}: ${esc(t.tekst)}">✓</button>
+    <button class="todotekst" data-todo="${t.id}"><b>${esc(t.tekst)}</b><small>${[t.datum ? (t.datum < vandaag() && !t.klaar ? '<span class="let let-fout">' + esc(kortNaam(t.datum)) + '</span>' : esc(kortNaam(t.datum))) : '', t.wie_id ? esc(naam(t.wie_id)) : '', t.notitie ? esc(t.notitie.slice(0, 60)) + (t.notitie.length > 60 ? '…' : '') : ''].filter(Boolean).join(' · ')}</small></button>
+  </div>`;
+
+async function todoScherm() {
+  const nr = schermNr;
+  const v = vandaag();
+  scherm.innerHTML = '<h1 style="margin-bottom:1rem">To-do</h1><p class="leegte">Even laden…</p>';
+  const lijst = await api.haal('gp_todo', `select=*&or=(klaar.is.false,klaar_op.gte.${encodeURIComponent(new Date(Date.now() - 14 * 864e5).toISOString())})&order=datum.asc.nullslast,gemaakt_op.asc`);
+  if (nr !== schermNr) return;
+  const open = lijst.filter((t) => !t.klaar);
+  const groep = (titel, items) => (items.length ? `<h2>${titel}</h2><div class="kaart">${items.map(todoRegel).join('')}</div>` : '');
+  scherm.innerHTML = `<h1 style="margin-bottom:1rem">To-do</h1>
+    <form class="snel" data-form="todo-snel"><label class="verborgen" for="snelTodo">Nieuwe to-do</label>
+      <input id="snelTodo" name="tekst" required maxlength="200" placeholder="Wat moet er gebeuren?" autocomplete="off">
+      <button class="knop" aria-label="Toevoegen">+</button></form>
+    ${groep('Te laat of vandaag', open.filter((t) => t.datum && t.datum <= v))}
+    ${groep('Binnenkort', open.filter((t) => t.datum && t.datum > v))}
+    ${groep('Zonder datum', open.filter((t) => !t.datum))}
+    ${open.length ? '' : '<p class="leegte">Niets te doen. Mooi zo.</p>'}
+    ${lijst.some((t) => t.klaar) ? `<details class="kaart vol"><summary>Klaar, afgelopen twee weken</summary>${lijst.filter((t) => t.klaar).map(todoRegel).join('')}</details>` : ''}`;
+  scherm.dataset.todo = JSON.stringify(lijst);
+}
+
+function todoVel(t) {
+  const nieuw = !t;
+  t = t || { tekst: '', notitie: '', wie_id: null, datum: '' };
+  const wie = kiesbaar().filter((p) => p.soort === 'ouder');
+  openVel(`<form data-form="todo" data-id="${nieuw ? '' : t.id}">
+      <h2 id="velKop">${nieuw ? 'Nieuwe to-do' : 'To-do'}</h2>
+      <label class="veld">Wat?<input name="tekst" required maxlength="200" value="${esc(t.tekst)}" autocomplete="off"></label>
+      ${notitieVeld('todoNotitie', t.notitie, 2000, 'Eventueel meer uitleg.')}
+      <fieldset><legend>Voor wie?</legend><div class="keuzes">${radio('wie', '', !t.wie_id, 'Samen')}${wie.map((p) => radio('wie', p.id, t.wie_id === p.id, rondje(p.id, 'klein') + esc(p.naam))).join('')}</div></fieldset>
+      <label class="veld">Wanneer klaar?<input name="datum" type="date" value="${t.datum || ''}"><small>Leeg laten mag.</small></label>
+      <p class="foutregel" role="alert"></p>
+      <div class="knoppen"><button class="knop">Opslaan</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+      ${nieuw ? '' : '<div class="knoppen"><button type="button" class="knop gevaar" data-doe="todoweg">Verwijderen</button></div>'}
+    </form>`);
+}
+
+async function bewaarTodo(f) {
+  const fd = new FormData(f);
+  const velden = { tekst: String(fd.get('tekst') || '').trim(), notitie: String(fd.get('notitie') || '').trim() || null, wie_id: fd.get('wie') || null, datum: fd.get('datum') || null };
+  if (!velden.tekst) throw new Error('Vul in wat er moet gebeuren.');
+  if (f.dataset.id) await api.wijzig('gp_todo', 'id=eq.' + f.dataset.id, velden);
+  else await api.voegToe('gp_todo', velden);
+}
+
+// Notitieveld met microfoon om in te spreken.
+function notitieVeld(id, waarde, max, uitleg) {
+  return `<div class="veld"><label for="${id}">Notities</label>
+      <div class="metmic"><textarea id="${id}" name="notitie" rows="4" maxlength="${max}">${esc(waarde || '')}</textarea>
+      ${kanDicteren ? `<button type="button" class="mic" data-dicteer="${id}" aria-pressed="false" aria-label="Inspreken"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>` : ''}</div>
+      <small>${uitleg}${kanDicteren ? ' Tik op de microfoon om in te spreken.' : ''}</small></div>`;
+}
+
+/* ---------- Foto's en screenshots bij een afspraak ---------- */
+async function toonBijlagen(afspraakId, magWissen) {
+  const vak = vel.querySelector('[data-fotos]');
+  if (!vak) return;
+  try {
+    const lijst = await api.haal('gp_bijlagen', `select=id,pad&afspraak_id=eq.${afspraakId}&order=gemaakt_op.asc`);
+    if (!lijst.length) { vak.innerHTML = ''; return; }
+    const adressen = Object.fromEntries((await api.bijlageAdressen(lijst.map((b) => b.pad))).map((x) => [x.pad, x.adres]));
+    vak.innerHTML = lijst.map((b) => `<div class="foto"><a href="${esc(adressen[b.pad] || '#')}" target="_blank" rel="noopener"><img src="${esc(adressen[b.pad] || '')}" alt="Bijlage" loading="lazy"></a>${magWissen ? `<button type="button" class="fotoweg" data-doe="bijlageweg" data-bid="${b.id}" data-pad="${esc(b.pad)}" aria-label="Foto verwijderen">×</button>` : ''}</div>`).join('');
+  } catch (e) {
+    vak.innerHTML = `<p class="klein">Foto's laden lukte niet: ${esc(e.message)}</p>`;
+  }
+}
+const CATEGORIE = { gewoon: 'Gewoon', medisch: 'Medisch', belangrijk: 'Belangrijke datum' };
+const catTeken = (c) => (c === 'medisch' ? '<span class="cat med" aria-label="Medisch">✚</span>' : c === 'belangrijk' ? '<span class="cat bel" aria-label="Belangrijk">★</span>' : '');
+function details(a) {
+  const delen = [];
+  if (a.notitie) delen.push(`<p class="notitieblok">${esc(a.notitie)}</p>`);
+  if (a.link) delen.push(`<p><a class="knop licht" href="${esc(a.link)}" target="_blank" rel="noopener">Mail of bericht openen</a></p>`);
+  if (a.bijlagen) delen.push('<div class="fotos" data-fotos>Foto\'s laden…</div>');
+  return delen.length ? `<div class="details">${delen.join('')}</div>` : '';
+}
+
 /* ---------- Dag ---------- */
 async function dagScherm([d]) {
   if (!isDatum(d)) d = vandaag();
@@ -91,8 +194,13 @@ async function dagScherm([d]) {
       <a class="blader" href="#/dag/${plus(d, 1)}" aria-label="Volgende dag">›</a>
     </div>`;
   scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
-  const [{ rijen, oud }, { rijen: afs }] = await Promise.all([overzicht(d, d), agenda(d, d)]);
+  const [{ rijen, oud }, { rijen: afs }, nieuws, todos] = await Promise.all([
+    overzicht(d, d), agenda(d, d),
+    haalNieuws().catch(() => []),
+    api.haal('gp_todo', `select=*&klaar=is.false&datum=lte.${d}&order=datum.asc`).catch(() => [])
+  ]);
   if (nr !== schermNr) return;
+  const mijnTodos = todos.filter((t) => t.datum === d || (d === v && t.datum < v));
 
   const werk = rijen.filter((r) => r.taak === 'werk');
   const vrij = rijen.find((r) => r.taak === 'vrij');
@@ -102,15 +210,18 @@ async function dagScherm([d]) {
   const ontbreekt = VOLGORDE.filter((t) => !per[t] && t !== 'eten' && !(vrij && SCHOOL.includes(t)));
 
   scherm.innerHTML = kop
+    + nieuwsKaart(nieuws)
     + (vrij ? `<div class="werk vrij"><span class="p eten" aria-hidden="true">☀</span><span><b>${esc(vrij.tekst)}</b><small>Geen school</small></span></div>` : '')
     + werk.map((w) => `<button class="werk" data-werk="${w.wie_id}">${rondje(w.wie_id)}<span><b>${esc(naam(w.wie_id))} werkt</b><small>${DAGDEEL[w.tekst] || ''}</small></span></button>`).join('')
     + `<div class="kaart">${regels.join('')}</div>`
     + (afs.length ? `<h2>Afspraken</h2><div class="kaart">${afs.map(afspraakRegel).join('')}</div>` : '')
+    + (mijnTodos.length ? `<h2>To-do</h2><div class="kaart">${mijnTodos.map(todoRegel).join('')}</div>` : '')
     + `<div class="toevoegen"><button data-nieuw="">+ Afspraak</button>${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button></div>`
     + standRegel(oud);
   scherm.dataset.datum = d;
   scherm.dataset.rijen = JSON.stringify(per);
   scherm.dataset.afs = JSON.stringify(afs);
+  scherm.dataset.todo = JSON.stringify(mijnTodos);
 }
 
 function taakRegel(t, r, werker) {
@@ -150,6 +261,7 @@ function keuzeRegel(a) {
   return `<div class="taak keuzevak${gekozen ? '' : ' stil'}">
       <span class="tijdvak">${gekozen ? tijd(a.begin_tijd) : ''}</span>
       <span><b>${esc(a.titel)}${gekozen ? ': ' + esc(a.keuze) : ''}</b><small>${gekozen ? [tijdvak(a), a.notitie ? esc(a.notitie) : ''].filter(Boolean).join(' · ') : 'Niets gekozen, dus niet'}</small>
+        ${gekozen && (a.brengt_id || a.haalt_id) ? `<small><span class="vervoer">${[vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].join('')}</span></small>` : ''}
         <span class="kiesrij" role="group" aria-label="${esc(a.titel)}">${knoppen}</span></span>
       <button type="button" class="meer" data-keer="${a.afspraak_id}" aria-label="Meer aanpassen">⋯</button>
     </div>`;
@@ -163,11 +275,12 @@ function afspraakRegel(a) {
     [tijdvak(a), plek].filter(Boolean).join(' · '),
     a.personen.length ? wieGaan(a.personen) : '',
     vv.length ? `<span class="vervoer">${vv.join('')}</span>` : '',
-    a.notitie ? esc(a.notitie) : ''
+    [a.notitie ? esc(a.notitie.length > 90 ? a.notitie.slice(0, 90) + '…' : a.notitie) : '', a.bijlagen ? `📎 ${a.bijlagen}` : '', a.link ? '🔗 bericht' : ''].filter(Boolean).join(' · ')
   ].filter(Boolean);
-  return `<button class="taak${a.gaat_niet_door ? ' uit' : ''}" data-keer="${a.afspraak_id}">
-      <span class="tijdvak">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : tijd(a.begin_tijd)}</span>
-      <span><b>${esc(a.titel)}</b>${a.gaat_niet_door ? '<small><span class="let">gaat deze keer niet door</span></small>' : ''}${regels.map((r) => `<small>${r}</small>`).join('')}</span>
+  const doel = a.herhaling === 'geen' ? `data-afspraak="${a.afspraak_id}"` : `data-keer="${a.afspraak_id}"`;
+  return `<button class="taak${a.gaat_niet_door ? ' uit' : ''}${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}" ${doel}>
+      <span class="tijdvak">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : ''))}</span>
+      <span><b>${catTeken(a.categorie)}${esc(a.titel)}</b>${a.gaat_niet_door ? '<small><span class="let">gaat deze keer niet door</span></small>' : ''}${regels.map((r) => `<small>${r}</small>`).join('')}</span>
     </button>`;
 }
 
@@ -206,7 +319,7 @@ async function weekScherm([d]) {
     if (op && !op.vervalt) notities.push(`${esc(naam(op.wie_id))} passen op`);
     const eten = vind('eten');
     if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
-    afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
+    afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
     if (r.some((x) => x.waarschuwing) || afs.some((a) => a.datum === dag && (a.waarschuwing_brengen || a.waarschuwing_halen))) notities.push('<span class="let let-fout">let op</span>');
     dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || `<small>${vrij ? 'Geen school' : 'Geen vaste taken'}</small>`}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
   }
@@ -333,6 +446,7 @@ async function keerVel(d, a) {
   const keuzeVeld = a.keuzes && a.keuzes.length ? `<fieldset><legend>Wat wordt het?</legend><div class="keuzes">${[...a.keuzes, ''].map((k) => radio('keuze', k, (a.keuze || '') === k, k ? esc(k) : 'Niet')).join('')}</div></fieldset>` : '';
   openVel(`<form data-form="keer" data-datum="${d}" data-id="${a.afspraak_id}" data-basis="${esc(JSON.stringify({ b: basis.brengt_id, h: basis.haalt_id }))}">
       <h2 id="velKop">${esc(a.titel)}, ${esc(dagNaam(d))}</h2>
+      ${details({ ...a, notitie: basis.notitie, link: basis.link })}
       <p class="klein">Wat je hier kiest, geldt alleen voor deze keer.</p>
       <fieldset><legend>Wie brengt?</legend>${keuze('brengt', a.brengt_id)}</fieldset>
       <fieldset><legend>Wie haalt?</legend>${keuze('haalt', a.haalt_id)}</fieldset>
@@ -343,11 +457,12 @@ async function keerVel(d, a) {
       <div class="knoppen"><button class="knop">Opslaan</button>${anders ? '<button type="button" class="knop licht" data-doe="keernormaal">Terug naar normaal</button>' : ''}</div>
       <div class="knoppen"><button type="button" class="knop licht" data-afspraak="${a.afspraak_id}">Hele afspraak wijzigen</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
     </form>`);
+  if (a.bijlagen) toonBijlagen(a.afspraak_id, false);
 }
 
 // De afspraak zelf: nieuw of wijzigen. d = de dag waarvandaan je kwam (voor 'stoppen vanaf').
 async function afspraakVel(id, d) {
-  let a = { titel: '', datum: d || vandaag(), begin_tijd: '', eind_tijd: '', vertrek: '', plek: '', plek_wisselt: false, herhaling: 'geen', herhaal_tot: '', brengt_id: null, haalt_id: null, vakantie_vrij: false, notitie: '', personen: [] };
+  let a = { titel: '', categorie: 'gewoon', datum: d || vandaag(), begin_tijd: '', eind_tijd: '', vertrek: '', plek: '', plek_wisselt: false, herhaling: 'geen', herhaal_tot: '', brengt_id: null, haalt_id: null, vakantie_vrij: false, notitie: '', link: '', personen: [] };
   if (id) {
     const [r] = await api.haal('gp_afspraken', 'select=*,gp_afspraak_personen(persoon_id)&id=eq.' + id);
     if (!r) throw new Error('Deze afspraak bestaat niet meer.');
@@ -357,6 +472,7 @@ async function afspraakVel(id, d) {
   const kan = id && a.herhaling !== 'geen' && d && d > a.datum;
   openVel(`<form data-form="afspraak" data-id="${id || ''}">
       <h2 id="velKop">${id ? 'Afspraak wijzigen' : 'Nieuwe afspraak'}</h2>
+      <fieldset><legend>Soort</legend><div class="keuzes drie">${Object.entries(CATEGORIE).map(([k, l]) => radio('categorie', k, a.categorie === k, (k === 'gewoon' ? '' : catTeken(k)) + l)).join('')}</div></fieldset>
       <label class="veld">Wat?<input name="titel" required maxlength="80" value="${esc(a.titel)}" placeholder="Bijvoorbeeld tandarts" autocomplete="off"></label>
       <div class="naast"><label class="veld">${a.herhaling === 'geen' ? 'Datum' : 'Eerste keer'}<input name="datum" type="date" required value="${a.datum}"></label>
         <label class="veld">Herhalen<select name="herhaling">${Object.entries(HERHALING).map(([k, l]) => `<option value="${k}" ${a.herhaling === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -372,12 +488,17 @@ async function afspraakVel(id, d) {
         <label class="veld vink"><input type="checkbox" name="vakantie_vrij" ${a.vakantie_vrij ? 'checked' : ''}>Niet in schoolvakanties</label>
         <label class="veld">Laatste keer<input name="herhaal_tot" type="date" value="${a.herhaal_tot || ''}"><small>Leeg: gaat door tot je hem stopt</small></label>
       </div>
-      <label class="veld">Notitie<input name="notitie" maxlength="500" value="${esc(a.notitie || '')}" autocomplete="off"></label>
+      ${notitieVeld('afspraakNotitie', a.notitie, 4000, 'Waarvoor is het, wat moet je meenemen of vragen, de uitslag.')}
+      <label class="veld">Link naar mail of bericht<input name="link" type="url" maxlength="1000" value="${esc(a.link || '')}" placeholder="https://…" autocomplete="off"><small>Bijvoorbeeld de link van een mail in Gmail. Een screenshot kan ook, hieronder.</small></label>
+      <div class="veld"><span>Foto's en screenshots</span>${id ? '<div class="fotos" data-fotos></div>' : ''}
+        <label class="knop licht breed fotoknop">Foto of screenshot toevoegen<input type="file" name="fotos" accept="image/*" multiple></label>
+        <small class="gekozen" aria-live="polite"></small></div>
       <label class="veld">Keuzevak<input name="keuzes" maxlength="200" value="${esc((a.keuzes || []).join(', '))}" autocomplete="off"><small>Optioneel. Opties met komma's ertussen; elke keer kies je er één, niets gekozen betekent niet.</small></label>
       <p class="foutregel" role="alert"></p>
       <div class="knoppen"><button class="knop">Opslaan</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
       ${id ? `<div class="knoppen">${kan ? `<button type="button" class="knop gevaar" data-doe="stopvanaf" data-vanaf="${d}">Stoppen vanaf ${esc(maandKort(d))}</button>` : ''}<button type="button" class="knop gevaar" data-doe="afspraakweg">Helemaal verwijderen</button></div>` : ''}
     </form>`);
+  if (id) toonBijlagen(id, true);
 }
 
 function vrijVel(x) {
@@ -471,9 +592,12 @@ async function bewaarAfspraak(f) {
     brengt_id: leeg('brengt_id'), haalt_id: leeg('haalt_id'),
     vakantie_vrij: fd.get('vakantie_vrij') === 'on', herhaal_tot: fd.get('herhaling') === 'geen' ? null : leeg('herhaal_tot'),
     notitie: leeg('notitie'),
+    categorie: fd.get('categorie') || 'gewoon',
+    link: leeg('link'),
     keuzes: (() => { const k = String(fd.get('keuzes') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8); return k.length ? k : null; })()
   };
   if (!velden.titel) throw new Error('Vul in wat het is.');
+  if (velden.link && !/^https?:\/\//i.test(velden.link)) throw new Error('Een link begint met https://');
   if (!isDatum(velden.datum)) throw new Error('Vul een datum in.');
   if (velden.herhaal_tot && velden.herhaal_tot < velden.datum) throw new Error('De laatste keer ligt voor de eerste keer.');
   if (velden.begin_tijd && velden.eind_tijd && velden.eind_tijd < velden.begin_tijd) throw new Error('De eindtijd ligt voor de begintijd.');
@@ -483,6 +607,13 @@ async function bewaarAfspraak(f) {
   await api.verwijderStil('gp_afspraak_personen', 'afspraak_id=eq.' + id);
   const wie = fd.getAll('personen').map((persoon_id) => ({ afspraak_id: id, persoon_id }));
   if (wie.length) await api.voegToe('gp_afspraak_personen', wie);
+  const fotos = fd.getAll('fotos').filter((b) => b && b.size);
+  for (let i = 0; i < fotos.length; i++) {
+    f.querySelector('.gekozen').textContent = `Foto ${i + 1} van ${fotos.length} opslaan…`;
+    const pad = `${api.mijnId()}/${crypto.randomUUID()}.jpg`;
+    await api.uploadBijlage(pad, await verklein(fotos[i]));
+    await api.voegToe('gp_bijlagen', { afspraak_id: id, pad });
+  }
 }
 
 async function bewaarVrij(f) {
@@ -536,7 +667,8 @@ function toonTabs(huidig) {
   tabs.hidden = false;
   naarInstellingen.hidden = false;
   const actief = huidig === '' ? 'dag' : huidig;
-  tabs.innerHTML = ['dag', 'week', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(ICOON[k] ? k : 'dag')}<span>${PAGINAS[k].naam}</span></a>`).join('');
+  tabs.innerHTML = ['dag', 'week', 'todo', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(k)}<span>${PAGINAS[k].naam}${k === 'dag' ? '<span class="teller" id="teller" hidden></span>' : ''}</span></a>`).join('');
+  telNieuws();
 }
 
 async function route() {
@@ -548,6 +680,7 @@ async function route() {
   delete scherm.dataset.vrij;
   delete scherm.dataset.vaste;
   delete scherm.dataset.afs;
+  delete scherm.dataset.todo;
   if (!api.ingelogd()) return inlogScherm();
   const [pagina = '', ...delen] = location.hash.replace(/^#\/?/, '').split('/');
   const P = PAGINAS[pagina] || PAGINAS[''];
@@ -597,6 +730,8 @@ async function verwerkFormulier(f) {
     if (soort === 'vrij') await bewaarVrij(f);
     if (soort === 'keer') await bewaarKeer(f);
     if (soort === 'afspraak') await bewaarAfspraak(f);
+    if (soort === 'todo') await bewaarTodo(f);
+    if (soort === 'todo-snel') { await api.voegToe('gp_todo', { tekst: f.tekst.value.trim() }); meld('Toegevoegd'); return route(); }
     vel.close();
     meld('Opgeslagen');
     route();
@@ -616,7 +751,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
+  const el = e.target.closest('[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
   if (!el) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
@@ -642,9 +777,38 @@ document.addEventListener('click', async (e) => {
       await api.wijzig('gp_afspraken', 'id=eq.' + el.closest('form').dataset.id, { herhaal_tot: plus(el.dataset.vanaf, -1) });
       vel.close(); meld('Gestopt'); return route();
     }
+    if (el.dataset.dicteer) return dicteer(el, document.getElementById(el.dataset.dicteer));
+    if (el.dataset.doe === 'gezien') {
+      await api.bewaarRij('gp_gezien', { user_id: api.mijnId(), tot: el.dataset.tot }, 'user_id');
+      return route();
+    }
+    if (el.dataset.vink) {
+      const t = JSON.parse(scherm.dataset.todo || '[]').find((x) => x.id === el.dataset.vink);
+      if (!t) return;
+      await api.wijzig('gp_todo', 'id=eq.' + t.id, { klaar: !t.klaar, klaar_op: t.klaar ? null : new Date().toISOString() });
+      meld(t.klaar ? 'Weer open' : 'Afgevinkt');
+      return route();
+    }
+    if (el.dataset.todo && !el.closest('dialog')) return todoVel(JSON.parse(scherm.dataset.todo || '[]').find((x) => x.id === el.dataset.todo));
+    if (el.dataset.doe === 'todoweg') {
+      if (!confirm('Deze to-do verwijderen?')) return;
+      await api.verwijder('gp_todo', 'id=eq.' + el.closest('form').dataset.id);
+      vel.close(); meld('Verwijderd'); return route();
+    }
+    if (el.dataset.doe === 'bijlageweg') {
+      if (!confirm('Deze foto verwijderen?')) return;
+      await api.verwijder('gp_bijlagen', 'id=eq.' + el.dataset.bid);
+      await api.wisBijlagen([el.dataset.pad]).catch(() => { /* bestand blijft hooguit achter */ });
+      el.closest('.foto').remove();
+      meld('Foto verwijderd');
+      return;
+    }
     if (el.dataset.doe === 'afspraakweg') {
       if (!confirm('Deze afspraak helemaal verwijderen, ook alle eerdere en latere keren?')) return;
-      await api.verwijder('gp_afspraken', 'id=eq.' + el.closest('form').dataset.id);
+      const id = el.closest('form').dataset.id;
+      const paden = (await api.haal('gp_bijlagen', 'select=pad&afspraak_id=eq.' + id)).map((b) => b.pad);
+      await api.verwijder('gp_afspraken', 'id=eq.' + id);
+      if (paden.length) await api.wisBijlagen(paden).catch(() => { /* bestanden blijven hooguit achter */ });
       vel.close(); meld('Verwijderd'); return route();
     }
     if ('kies' in el.dataset) {
@@ -685,10 +849,16 @@ document.addEventListener('click', async (e) => {
 
 // Tik naast het onderblad sluit het.
 vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
+vel.addEventListener('close', stopDicteren);
+vel.addEventListener('change', (e) => {
+  if (e.target.name !== 'fotos') return;
+  const n = e.target.files.length;
+  e.target.closest('.veld').querySelector('.gekozen').textContent = n ? `${n} ${n === 1 ? 'foto' : "foto's"} gekozen, wordt opgeslagen bij Opslaan` : '';
+});
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast', 'todo'].includes(scherm.dataset.pagina)) route();
 });
 
 window.addEventListener('hashchange', route);

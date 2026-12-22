@@ -101,3 +101,15 @@ export async function bewaarRij(tabel, rij, sleutel) {
 export async function rpc(naam, args) {
   return vraag('/rest/v1/rpc/' + naam, { method: 'POST', body: args, token: await geldigToken() });
 }
+
+// Foto's en screenshots in de afgeschermde map 'gezinsplanner'.
+export async function uploadBijlage(pad, blob) {
+  await vraag('/storage/v1/object/gezinsplanner/' + pad, { method: 'POST', bestand: blob, headers: { 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' }, token: await geldigToken() });
+}
+export async function wisBijlagen(paden) {
+  await vraag('/storage/v1/object/gezinsplanner', { method: 'DELETE', body: { prefixes: paden }, token: await geldigToken() });
+}
+export async function bijlageAdressen(paden, seconden = 3600) {
+  const r = await vraag('/storage/v1/object/sign/gezinsplanner', { method: 'POST', body: { expiresIn: seconden, paths: paden }, token: await geldigToken() });
+  return r.map((x) => ({ pad: x.path, adres: x.signedURL ? url + '/storage/v1' + x.signedURL : null }));
+}

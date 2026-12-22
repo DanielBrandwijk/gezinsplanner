@@ -151,3 +151,39 @@ main > h2 { margin: 4px 0 8px; font-size: 1rem; }
 .kies { min-height: 40px; padding: 0 12px; font: inherit; font-size: .9rem; color: var(--tekst); background: var(--kaart); border: 1px solid var(--rand); border-radius: 20px; cursor: pointer; }
 .kies[aria-pressed="true"] { color: var(--opaccent); background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .meer { width: 40px; height: 40px; flex: none; font: inherit; font-size: 1.3rem; color: var(--zacht); background: none; border: 0; border-radius: 50%; cursor: pointer; }
+.verborgen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tabs a > span { position: relative; }
+.teller { position: absolute; top: -30px; left: 50%; margin-left: 4px; min-width: 18px; height: 18px; padding: 0 5px; font-size: .7rem; font-weight: 700; line-height: 18px; text-align: center; color: #fff; background: #c0392b; border-radius: 9px; }
+.nieuw { margin-bottom: 14px; padding: 10px 14px; background: var(--kaart); border: 2px solid var(--accent); border-radius: 14px; }
+.nieuwkop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.nieuwkop .knop { min-height: 40px; padding: 4px 14px; }
+.nieuwregel { display: block; padding: 8px 0; color: inherit; text-decoration: none; border-top: 1px solid var(--rand); }
+.nieuwkop + .nieuwregel { margin-top: 6px; }
+.cat { display: inline-block; margin-right: 6px; font-weight: 700; }
+.cat.med { color: #b3261e; }
+.cat.bel { color: #b07800; }
+.taak.medisch .tijdvak { color: #b3261e; }
+.taak.belangrijk .tijdvak { color: #b07800; }
+.details { margin: 0 0 14px; padding: 10px 12px; background: var(--achter); border-radius: 10px; }
+.notitieblok { margin: 0 0 8px; white-space: pre-line; overflow-wrap: anywhere; }
+.fotos { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.foto { position: relative; }
+.foto img { display: block; width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--rand); background: var(--tint); }
+.fotoweg { position: absolute; top: -8px; right: -8px; width: 32px; height: 32px; font: inherit; font-size: 1.1rem; color: #fff; background: #8c2418; border: 2px solid var(--kaart); border-radius: 50%; cursor: pointer; }
+.fotoknop { position: relative; display: grid; place-items: center; margin-top: 6px; }
+.fotoknop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.metmic { position: relative; }
+.veld textarea { display: block; width: 100%; margin-top: 4px; padding: 10px 52px 10px 12px; font: inherit; font-weight: 400; color: inherit; background: var(--achter); border: 1px solid var(--zacht); border-radius: 10px; resize: vertical; }
+.mic { position: absolute; right: 6px; top: 6px; display: grid; place-items: center; width: 44px; height: 44px; color: var(--accent); background: var(--kaart); border: 1px solid var(--rand); border-radius: 50%; cursor: pointer; }
+.mic.aan { color: #fff; background: #c0392b; border-color: #c0392b; animation: puls 1.2s infinite; }
+@keyframes puls { 50% { box-shadow: 0 0 0 8px rgb(192 57 43 / .25); } }
+@media (prefers-reduced-motion: reduce) { .mic.aan { animation: none; } }
+.snel { display: flex; gap: 8px; margin-bottom: 16px; }
+.snel input { flex: 1; min-width: 0; min-height: 48px; padding: 10px 12px; font: inherit; color: inherit; background: var(--kaart); border: 1px solid var(--zacht); border-radius: 10px; }
+.snel .knop { width: 52px; padding: 0; font-size: 1.4rem; }
+.todo { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--rand); }
+.kaart > .todo:first-child, summary + .todo { border-top: 0; }
+.vinkje { display: grid; place-items: center; width: 34px; height: 34px; flex: none; font: inherit; font-weight: 700; color: transparent; background: var(--kaart); border: 2px solid var(--zacht); border-radius: 8px; cursor: pointer; }
+.vinkje[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
+.todotekst { flex: 1; min-width: 0; min-height: 52px; padding: 8px 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
+.todo.klaar b { color: var(--zacht); text-decoration: line-through; font-weight: 400; }
