@@ -1,0 +1,97 @@
+package nl.brandwijk.gezinsplanner
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Inloggen en gegevens ophalen. Alle functies blokkeren: aanroepen buiten de hoofdthread. */
+object Api {
+    private const val BASIS = "https://ijjfyxqhvdodpxhrvntm.supabase.co"
+    // Openbare sleutel; de beveiliging zit in de database.
+    private const val SLEUTEL = "sb_publishable_MA9LoY4p1CAiubU6paW1QA_d4SZmEp_"
+
+    class Fout(bericht: String, val status: Int = 0) : Exception(bericht)
+
+    private lateinit var opslag: SharedPreferences
+
+    fun start(context: Context) {
+        if (!::opslag.isInitialized) opslag = context.getSharedPreferences("sessie", Context.MODE_PRIVATE)
+    }
+
+    val ingelogd get() = opslag.contains("refresh")
+    val mail get() = opslag.getString("mail", "")!!
+
+    private fun vraag(pad: String, body: Any? = null, token: String? = null): String {
+        try {
+            val c = URL(BASIS + pad).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 15000
+                c.readTimeout = 25000
+                c.setRequestProperty("apikey", SLEUTEL)
+                if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
+                if (body != null) {
+                    c.requestMethod = "POST"
+                    c.doOutput = true
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+                val status = c.responseCode
+                val stroom = if (status < 400) c.inputStream else c.errorStream
+                val tekst = stroom?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status >= 400) {
+                    val j = runCatching { JSONObject(tekst) }.getOrNull()
+                    val uitleg = listOf("msg", "message", "error_description")
+                        .firstNotNullOfOrNull { j?.optString(it)?.takeIf(String::isNotBlank) }
+                    throw Fout(uitleg ?: "Er ging iets mis ($status).", status)
+                }
+                return tekst
+            } finally { c.disconnect() }
+        } catch (e: IOException) {
+            throw Fout("Geen internetverbinding.")
+        }
+    }
+
+    private fun bewaar(tekst: String, mail: String? = null) {
+        val j = JSONObject(tekst)
+        val e = opslag.edit()
+            .putString("token", j.getString("access_token"))
+            .putString("refresh", j.getString("refresh_token"))
+            .putLong("tot", System.currentTimeMillis() + j.optLong("expires_in", 3600) * 1000)
+        if (mail != null) e.putString("mail", mail)
+        e.commit()
+    }
+
+    fun inloggen(mail: String, wachtwoord: String) {
+        try {
+            bewaar(vraag("/auth/v1/token?grant_type=password", JSONObject().put("email", mail).put("password", wachtwoord)), mail)
+        } catch (e: Fout) {
+            throw if (e.status == 400) Fout("E-mailadres of wachtwoord klopt niet.", 400) else e
+        }
+    }
+
+    fun uitloggen() { opslag.edit().clear().commit() }
+
+    @Synchronized
+    private fun token(): String {
+        val refresh = opslag.getString("refresh", null) ?: throw Fout("Log in in de app.", 401)
+        if (opslag.getLong("tot", 0) - System.currentTimeMillis() > 60_000) return opslag.getString("token", "")!!
+        try {
+            bewaar(vraag("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refresh)))
+        } catch (e: Fout) {
+            if (e.status == 400 || e.status == 401 || e.status == 403) {
+                uitloggen()
+                throw Fout("Log opnieuw in in de app.", 401)
+            }
+            throw e
+        }
+        return opslag.getString("token", "")!!
+    }
+
+    fun rijen(pad: String) = JSONArray(vraag("/rest/v1/$pad", token = token()))
+
+    fun rpc(naam: String, args: JSONObject) = JSONArray(vraag("/rest/v1/rpc/$naam", args, token()))
+}
