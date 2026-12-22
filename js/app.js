@@ -1417,6 +1417,31 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('hashchange', route);
+
+/* ---------- Vegen naar een andere dag of week ---------- */
+let veeg = null;
+scherm.addEventListener('touchstart', (e) => {
+  veeg = null;
+  if (e.touches.length !== 1 || vel.open || !['', 'dag', 'week'].includes(scherm.dataset.pagina) || e.target.closest('input,select,textarea')) return;
+  const t = e.touches[0];
+  veeg = { x: t.clientX, y: t.clientY, tijd: Date.now() };
+}, { passive: true });
+scherm.addEventListener('touchend', (e) => {
+  if (!veeg) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - veeg.x;
+  const dy = t.clientY - veeg.y;
+  const snel = Date.now() - veeg.tijd < 800;
+  veeg = null;
+  if (!snel || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  const stap = dx < 0 ? 1 : -1; // naar links vegen = verder in de tijd
+  const [pagina, d] = location.hash.replace(/^#\/?/, '').split('/');
+  const basis = isDatum(d) ? d : vandaag();
+  scherm.dataset.veeg = stap > 0 ? 'links' : 'rechts';
+  setTimeout(() => { delete scherm.dataset.veeg; }, 400);
+  location.hash = pagina === 'week' ? `#/week/${plus(maandagVan(basis), 7 * stap)}` : `#/dag/${plus(basis, stap)}`;
+}, { passive: true });
+scherm.addEventListener('touchcancel', () => { veeg = null; }, { passive: true });
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installeer = e; });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* zonder werkt de app ook */ });
 
