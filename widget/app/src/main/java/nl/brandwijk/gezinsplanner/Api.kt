@@ -19,6 +19,7 @@ object Api {
     private lateinit var opslag: SharedPreferences
 
     fun start(context: Context) {
+        versie = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
         if (!::opslag.isInitialized) opslag = context.getSharedPreferences("sessie", Context.MODE_PRIVATE)
     }
 
@@ -96,6 +97,13 @@ object Api {
         val th = thema
         opslag.edit().clear().putBoolean("meldingen", melding).putString("thema", th).commit()
     }
+
+    /** Waarom aanmelden voor pushberichten mislukte, zodat het te zien is zonder de telefoon. */
+    fun meldPushFout(tekst: String) {
+        runCatching { vraag("/rest/v1/gp_pushfouten", JSONObject().put("tekst", tekst.take(500)).put("versie", versie), token(), extra = mapOf("Prefer" to "return=minimal")) }
+    }
+    var versie = "?"
+        private set
 
     /** Deze telefoon aanmelden voor berichten na een wijziging. */
     fun meldTelefoonAan(pushToken: String) {

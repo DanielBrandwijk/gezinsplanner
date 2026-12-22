@@ -62,11 +62,14 @@ object Push {
     /** Haalt het token van deze telefoon op en meldt het aan. Blokkeert niet de hoofdthread als je hem in een coroutine aanroept. */
     suspend fun aanmelden() {
         try {
-            val token = FirebaseMessaging.getInstance().token.await()
+            val token = kotlinx.coroutines.withTimeoutOrNull(45_000) { FirebaseMessaging.getInstance().token.await() }
+                ?: throw IllegalStateException("Google gaf na 45 seconden geen pushcode")
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.meldTelefoonAan(token) }
             Api.pushStatus = "Aangemeld om " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
         } catch (e: Exception) {
             Api.pushStatus = "Aanmelden mislukt: " + (e.message ?: e.javaClass.simpleName).take(160)
+            val oorzaak = generateSequence(e as Throwable) { it.cause }.take(4).joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message}" }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { Api.meldPushFout(oorzaak) }
             throw e
         }
     }
