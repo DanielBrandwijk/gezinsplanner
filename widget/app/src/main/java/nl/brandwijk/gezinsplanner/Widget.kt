@@ -103,12 +103,16 @@ class Ververs : ActionCallback {
 
 @Composable
 private fun Inhoud(stand: Stand?, ingelogd: Boolean, fout: String?) {
-    val vandaag = LocalDate.now()
+    // Na zeven uur 's avonds is vandaag bijna voorbij: dan eerst morgen.
+    val avond = java.time.LocalTime.now().hour >= 19
+    val vandaag = if (avond) LocalDate.now().plusDays(1) else LocalDate.now()
     val morgen = vandaag.plusDays(1)
+    val kop1 = if (avond) "Morgen  " else "Vandaag  "
+    val kop2 = if (avond) "Overmorgen  " else "Morgen  "
     val groot = LocalSize.current.height >= 200.dp
     Column(GlanceModifier.fillMaxSize().appWidgetBackground().background(ACHTER).cornerRadius(20.dp).padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp)) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Vandaag  ", style = TextStyle(color = TEKST, fontSize = 16.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.clickable(openDag(vandaag)))
+            Text(kop1, style = TextStyle(color = TEKST, fontSize = 16.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.clickable(openDag(vandaag)))
             Text(dagNaam(vandaag), style = TextStyle(color = ZACHT, fontSize = 13.sp), maxLines = 1, modifier = GlanceModifier.defaultWeight().clickable(openDag(vandaag)))
             Box(GlanceModifier.size(40.dp).cornerRadius(20.dp).clickable(actionRunCallback<Ververs>()), contentAlignment = Alignment.Center) {
                 Text("↻", style = TextStyle(color = ACCENT, fontSize = 20.sp, fontWeight = FontWeight.Bold))
@@ -130,7 +134,7 @@ private fun Inhoud(stand: Stand?, ingelogd: Boolean, fout: String?) {
             if (groot) {
                 item {
                     Row(GlanceModifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).clickable(openDag(morgen)), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Morgen  ", style = TextStyle(color = TEKST, fontSize = 16.sp, fontWeight = FontWeight.Bold))
+                        Text(kop2, style = TextStyle(color = TEKST, fontSize = 16.sp, fontWeight = FontWeight.Bold))
                         Text(dagNaam(morgen), style = TextStyle(color = ZACHT, fontSize = 13.sp), maxLines = 1)
                     }
                 }

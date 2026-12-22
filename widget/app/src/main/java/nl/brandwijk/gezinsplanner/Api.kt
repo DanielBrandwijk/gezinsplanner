@@ -28,6 +28,14 @@ object Api {
     var thema: String
         get() = opslag.getString("thema", "auto")!!
         set(v) { opslag.edit().putString("thema", v).apply() }
+    var avondmelding: Boolean
+        get() = opslag.getBoolean("avondmelding", true)
+        set(v) { opslag.edit().putBoolean("avondmelding", v).apply() }
+    /** Uitkomst van het aanmelden voor pushberichten, om te tonen in de app. */
+    var pushStatus: String
+        get() = opslag.getString("push_status", "Nog niet aangemeld")!!
+        set(v) { opslag.edit().putString("push_status", v).putLong("push_op", if (v.startsWith("Aangemeld")) System.currentTimeMillis() else 0).apply() }
+    val pushOp get() = opslag.getLong("push_op", 0)
     var meldingen: Boolean
         get() = opslag.getBoolean("meldingen", true)
         set(v) { opslag.edit().putBoolean("meldingen", v).apply() }

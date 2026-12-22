@@ -26,6 +26,7 @@ class BijwerkWerk(context: Context, params: WorkerParameters) : CoroutineWorker(
         Api.start(ctx)
         val uitkomst = if (!Api.ingelogd) Result.success() else try {
             withContext(Dispatchers.IO) { Gegevens.haal(ctx) }
+            Push.zoNodig()
             ctx.getSharedPreferences("gegevens", Context.MODE_PRIVATE).edit().remove("fout").apply()
             Result.success()
         } catch (e: Api.Fout) {

@@ -33,7 +33,7 @@ object Gegevens {
     fun haal(context: Context) {
         Api.start(context)
         val van = LocalDate.now()
-        val tot = van.plusDays(1)
+        val tot = van.plusDays(2)
         val args = JSONObject().put("van", van.toString()).put("tot", tot.toString())
         val personen = Api.rijen("gp_personen?select=id,naam,afkorting,kleur,soort").lijst().associateBy { it.getString("id") }
         val ov = Api.rpc("gp_overzicht", args).lijst()
@@ -54,7 +54,7 @@ object Gegevens {
         }
 
         val dagen = JSONObject()
-        for (d in listOf(van, tot)) {
+        for (d in listOf(van, van.plusDays(1), tot)) {
             val ds = d.toString()
             val rijen = JSONArray()
             fun voeg(r: Rij) = rijen.put(JSONObject()

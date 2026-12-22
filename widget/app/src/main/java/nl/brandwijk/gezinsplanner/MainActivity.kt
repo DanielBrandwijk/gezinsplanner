@@ -113,7 +113,6 @@ class MainActivity : Activity() {
         val status = tekst(if (stand == null) "Nog niet bijgewerkt." else "Widget bijgewerkt om " +
             Instant.ofEpochMilli(stand.bijgewerkt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")) + ".", 14f)
         tekst("De widget wordt meteen bijgewerkt als iemand iets verandert, en verder elk uur. Tik op ↻ in de widget om zelf bij te werken.", 14f)
-        scope.launch { runCatching { Push.aanmelden() } }
         if (Api.meldingen && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -130,6 +129,15 @@ class MainActivity : Activity() {
             }
         }
         lijst.addView(schakel)
+        lijst.addView(Switch(this).apply {
+            text = "Elke avond om half acht: wat er morgen is"
+            textSize = 16f
+            isChecked = Api.avondmelding
+            setPadding(0, (12 * dp).toInt(), 0, (12 * dp).toInt())
+            setOnCheckedChangeListener { _, aan -> Api.avondmelding = aan }
+        })
+        val pushTekst = tekst("Pushberichten: ${Api.pushStatus}", 13f)
+        scope.launch { runCatching { Push.aanmelden() }; pushTekst.text = "Pushberichten: ${Api.pushStatus}" }
 
         tekst("Weergave van de widget", 16f, true)
         val groep = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }

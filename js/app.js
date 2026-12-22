@@ -270,7 +270,7 @@ async function dagScherm([d]) {
     + (vrij ? `<div class="band vrij"><span aria-hidden="true">☀</span><span><b>${esc(vrij.tekst)}</b> · geen school</span></div>` : '')
     + werk.map((w) => `<button class="band" data-werk="${w.wie_id}" style="--k:${kleurVan(w.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(w.wie_id))} werkt</b> · ${(DAGDEEL[w.tekst] || '').toLowerCase()}</span></button>`).join('')
     + (per.oppas && !per.oppas.vervalt ? `<button class="band" data-taak="oppas" style="--k:${kleurVan(per.oppas.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(per.oppas.wie_id))} past op</b>${taakLabel(per.oppas, werker) ? ' ' + taakLabel(per.oppas, werker) : ''}</span></button>` : '')
-    + tijdlijn(per, afs, werker)
+    + (() => { const b = botsingen(afs); afs.forEach((a) => { a.letop = b.get(a.afspraak_id); }); return tijdlijn(per, afs, werker); })()
     + taakRegel('eten', per.eten, werker)
     + (mijnTodos.length ? `<h2>To-do</h2><div class="kaart">${mijnTodos.map(todoRegel).join('')}</div>` : '')
     + `<div class="toevoegen"><button data-nieuw="">+ Afspraak</button>${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button></div>`
@@ -374,11 +374,48 @@ function keuzeRegel(a) {
     </div>`;
 }
 
+// Wat er mis kan gaan op één dag: niemand brengt of haalt, of iemand zit op twee plekken tegelijk.
+function botsingen(afs) {
+  const uit = new Map();
+  const voeg = (id, t) => { if (!uit.has(id)) uit.set(id, []); if (!uit.get(id).includes(t)) uit.get(id).push(t); };
+  const doen = afs.filter((a) => !a.gaat_niet_door && (!a.keuzes || !a.keuzes.length || a.keuze));
+  for (const a of doen) {
+    if (a.categorie === 'spelen' && a.plek !== 'Thuis') {
+      if (a.dag_nr === 1 && !a.brengt_id) voeg(a.afspraak_id, 'niemand brengt');
+      if (a.dag_nr === a.dagen && !a.haalt_id) voeg(a.afspraak_id, 'niemand haalt');
+    }
+  }
+  const ouders = personen.filter((p) => p.soort === 'ouder').map((p) => p.id);
+  const wie = (a) => new Set([...a.personen, a.brengt_id, a.haalt_id].filter(Boolean).flatMap((id) => (samen(id) ? ouders : [id])));
+  const vak = (a) => {
+    if (a.dagen > 1) return null;
+    const b = a.vertrek || a.begin_tijd;
+    if (!b) return null;
+    const s = tijdNaarMin(tijd(b));
+    return [s, a.eind_tijd ? tijdNaarMin(tijd(a.eind_tijd)) : s + 60];
+  };
+  for (let i = 0; i < doen.length; i++) {
+    for (let j = i + 1; j < doen.length; j++) {
+      const [a, b] = [doen[i], doen[j]];
+      const va = vak(a), vb = vak(b);
+      if (a.datum !== b.datum || !va || !vb || va[0] >= vb[1] || vb[0] >= va[1]) continue;
+      const wa = wie(a);
+      const samenIn = [...wie(b)].filter((id) => wa.has(id));
+      if (!samenIn.length) continue;
+      const namen = samenIn.map(naam).join(' en ');
+      voeg(a.afspraak_id, `${namen}: tegelijk met ${b.titel}`);
+      voeg(b.afspraak_id, `${namen}: tegelijk met ${a.titel}`);
+    }
+  }
+  return uit;
+}
+
 function afspraakKaart(a) {
   if (a.keuzes && a.keuzes.length) return keuzeRegel(a);
   const plek = a.plek ? esc(a.plek) + (a.plek_anders ? ' <span class="let">deze keer</span>' : '') : (a.plek_wisselt ? '<span class="let let-fout">plek nog invullen</span>' : '');
   const vv = [vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].filter(Boolean);
   const regels = [
+    (a.letop || []).map((t) => `<span class="let let-fout">${esc(t)}</span>`).join(' '),
     meerdaagsRegel(a),
     [a.vertrek && a.begin_tijd ? 'begint ' + tijd(a.begin_tijd) + (a.eind_tijd && !(a.dagen > 1) ? ', tot ' + tijd(a.eind_tijd) : '') : a.eind_tijd && !(a.dagen > 1) ? 'tot ' + tijd(a.eind_tijd) : '', plek].filter(Boolean).join(' · '),
     a.personen.length ? wieGaan(a.personen) : '',
@@ -506,12 +543,33 @@ async function weekScherm([d]) {
     const eten = vind('eten');
     if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
     afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${stipjes(a.personen)}${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${dagVan(a)}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
-    if (r.some((x) => x.waarschuwing) || afs.some((a) => a.datum === dag && (a.waarschuwing_brengen || a.waarschuwing_halen))) notities.push('<span class="let let-fout">let op</span>');
+    if (r.some((x) => x.waarschuwing) || afs.some((a) => a.datum === dag && (a.waarschuwing_brengen || a.waarschuwing_halen)) || botsingen(afs.filter((a) => a.datum === dag)).size) notities.push('<span class="let let-fout">let op</span>');
     dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || `<small>${vrij ? 'Geen school' : 'Geen vaste taken'}</small>`}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
   }
+  etenWeek = [...Array(7)].map((_, i) => { const dag = plus(ma, i); const e = rijen.find((x) => x.datum === dag && x.taak === 'eten'); return { dag, tekst: e && !e.vervalt ? e.tekst || '' : '' }; });
   scherm.innerHTML = kop
     + '<p class="legenda">Rondjes: brengen, overblijf, halen. Tik op een dag om iets te wijzigen.</p>'
-    + `<div class="kaart">${dagen.join('')}</div>` + standRegel(oud);
+    + `<div class="kaart">${dagen.join('')}</div>`
+    + '<div class="toevoegen"><button data-doe="etenweek">🍲 Eten voor deze week</button></div>' + standRegel(oud);
+}
+
+let etenWeek = [];
+function etenWeekVel() {
+  openVel(`<form data-form="etenweek">
+      <h2 id="velKop">Eten voor deze week</h2>
+      ${etenWeek.map((e, i) => `<label class="veld">${esc(groot(dagNaam(e.dag)))}<input name="eten${i}" maxlength="80" value="${esc(e.tekst)}" placeholder="Nog niet ingevuld" autocomplete="off"></label>`).join('')}
+      <p class="foutregel" role="alert"></p>
+      <div class="knoppen"><button class="knop">Opslaan</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </form>`);
+}
+
+async function bewaarEtenWeek(f) {
+  const fd = new FormData(f);
+  for (const [i, e] of etenWeek.entries()) {
+    const nieuw = String(fd.get('eten' + i) || '').trim();
+    if (nieuw === e.tekst) continue;
+    await api.bewaarRij('gp_dagtaken', { datum: e.dag, taak: 'eten', afspraak_id: null, wie_id: null, tijd: null, tekst: nieuw || null, plek: null, vervalt: !nieuw }, 'datum,taak,afspraak_id');
+  }
 }
 
 /* ---------- Vaste week ---------- */
@@ -566,6 +624,8 @@ async function instellingenScherm() {
     </section>
     <section class="kaart vol"><h2>Weergave</h2><p class="klein">Automatisch volgt de instelling van je telefoon.</p>
       <div class="themakeuze" role="group" aria-label="Weergave">${[['', 'Automatisch'], ['licht', 'Licht'], ['donker', 'Donker']].map(([k, l]) => `<button type="button" data-thema="${k}" aria-pressed="${(lees('thema') || '') === k}">${l}</button>`).join('')}</div></section>
+    <section class="kaart vol"><h2>Google Agenda</h2><p class="klein">Afspraken met het vinkje <b>Ook in Google Agenda</b> verschijnen in je eigen Google Agenda, alleen om te lezen. Wijzigen doe je hier.</p>
+      <div id="agendaVak"><button type="button" class="knop licht" data-doe="agendalink">Koppeling maken</button></div></section>
     <section class="kaart vol"><h2>Keukenscherm</h2><p class="klein">Groot overzicht van vandaag, morgen en de dagen erna, voor een tablet of scherm in de keuken. Werkt zichzelf bij.</p>
       <a class="knop licht breed" href="#/keuken">Keukenscherm openen</a></section>
     <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
@@ -683,10 +743,14 @@ async function afspraakVel(id, d, start = {}) {
   const meerOpen = !!(a.notitie || a.link || (a.keuzes && a.keuzes.length) || start.voorstel);
   const wieGaanBlok = `<fieldset><legend>Wie gaan er?</legend><div class="keuzes">${personen.filter((p) => p.actief).map((p) => `<label><input type="checkbox" name="personen" value="${p.id}" ${a.personen.includes(p.id) ? 'checked' : ''}><span>${rondje(p.id, 'klein')}${esc(p.naam)}</span></label>`).join('')}</div></fieldset>`;
   const kopTekst = id ? 'Afspraak wijzigen' : `${SOORTTEKEN[a.categorie] || ''} ${CATEGORIE[a.categorie] || 'Afspraak'}${a.personen.length === 1 ? ': ' + esc(naam(a.personen[0])) : heleGezin(a.personen) ? ': hele gezin' : ''}`;
+  const vrienden = sv ? await api.haal('gp_vrienden', 'select=naam,plek&order=gebruikt_op.desc&limit=80').catch(() => []) : [];
+  vel.dataset.vrienden = JSON.stringify(vrienden);
   const svBlok = sv ? `<fieldset><legend>${sv === 'spelen' ? 'Waar spelen?' : 'Wie gaat waarheen?'}</legend><div class="keuzes">
         ${radio('richting', 'gaat', true, sv === 'spelen' ? `${esc(kind ? kind.naam : 'Kind')} gaat ergens spelen` : 'Wij gaan op visite')}
         ${radio('richting', 'komt', false, sv === 'spelen' ? `Er komt iemand bij ons spelen` : 'Er komt iemand bij ons')}</div></fieldset>
-      <label class="veld">${sv === 'spelen' ? 'Met wie?' : 'Wie?'}<input name="bijwie" maxlength="60" autocomplete="off" placeholder="${sv === 'spelen' ? 'Naam van het vriendje' : 'Bijvoorbeeld opa en oma'}"></label>` : '';
+      <label class="veld">${sv === 'spelen' ? 'Met wie?' : 'Wie?'}<input name="bijwie" maxlength="60" autocomplete="off" list="vriendenlijst" placeholder="${sv === 'spelen' ? 'Naam van het vriendje' : 'Bijvoorbeeld opa en oma'}"></label>
+      <datalist id="vriendenlijst">${vrienden.map((v) => `<option value="${esc(v.naam)}"></option>`).join('')}</datalist>
+      ${sv === 'spelen' ? `<label class="veld alleen-gaat">Adres of plek<input name="plek" maxlength="120" autocomplete="off" placeholder="Wordt onthouden voor de volgende keer"></label>` : ''}` : '';
   openVel(`<form data-form="afspraak" data-id="${id || ''}" data-sv="${sv}" data-kind="${kind ? esc(kind.naam) : ''}">
       <h2 id="velKop">${kopTekst}</h2>
       ${start.voorstel ? '<p class="voorstel">Voorstel uit de tekst. Kijk het even na; de hele tekst staat bij de notities.</p>' : ''}
@@ -705,13 +769,13 @@ async function afspraakVel(id, d, start = {}) {
       ${sv ? '' : wieGaanBlok}
       <div class="naast alleen-gaat"><label class="veld">Wie brengt?<select name="brengt_id">${opties(a.brengt_id)}</select></label>
         <label class="veld">Wie haalt?<select name="haalt_id">${opties(a.haalt_id)}</select></label></div>
+      <label class="veld vink"><input type="checkbox" name="in_agenda" ${a.in_agenda ? 'checked' : ''}>Ook in Google Agenda</label>
       <div class="herhaalt">
         <label class="veld vink"><input type="checkbox" name="vakantie_vrij" ${a.vakantie_vrij ? 'checked' : ''}>Niet in schoolvakanties</label>
         <label class="veld">Laatste keer<input name="herhaal_tot" type="date" value="${a.herhaal_tot || ''}"><small>Leeg: gaat door tot je hem stopt</small></label>
       </div>
       <details class="uitklap meeropties"${meerOpen ? ' open' : ''}><summary>Meer opties <small>notities, link, foto's${sv ? ', wie gaan er' : ''}</small></summary>
       ${sv ? wieGaanBlok : ''}
-      ${sv === 'spelen' ? `<label class="veld">Plek<input name="plek" maxlength="120" value="${esc(a.plek || '')}" autocomplete="off"></label>` : ''}
       <label class="veld vink"><input type="checkbox" name="plek_wisselt" ${a.plek_wisselt ? 'checked' : ''}>De plek is elke keer anders</label>
       ${notitieVeld('afspraakNotitie', a.notitie, 4000, 'Waarvoor is het, wat moet je meenemen of vragen, de uitslag.')}
       <label class="veld">Link naar mail of bericht<input name="link" type="url" maxlength="1000" value="${esc(a.link || '')}" placeholder="https://…" autocomplete="off"><small>Bijvoorbeeld de link van een mail in Gmail. Een screenshot kan ook, hieronder.</small></label>
@@ -808,6 +872,16 @@ async function kiesKeuze(d, a, keuze) {
   else await api.bewaarRij('gp_dagtaken', { datum: d, taak: 'afspraak', afspraak_id: a.afspraak_id, plek, tekst: keuze || null, vervalt: a.gaat_niet_door }, 'datum,taak,afspraak_id');
 }
 
+// Vriendje (of visite) onthouden, met het adres als dat is ingevuld.
+async function onthoudVriend(naamTekst, plek) {
+  try {
+    const [v] = await api.haal('gp_vrienden', 'select=id,plek&naam=ilike.' + encodeURIComponent(naamTekst.replace(/[*%,()]/g, '')));
+    const rij = { naam: naamTekst, gebruikt_op: new Date().toISOString(), ...(plek ? { plek } : {}) };
+    if (v) await api.wijzig('gp_vrienden', 'id=eq.' + v.id, rij);
+    else await api.voegToe('gp_vrienden', rij);
+  } catch (e) { /* onthouden is extra; de afspraak zelf is wel bewaard */ }
+}
+
 async function bewaarAfspraak(f) {
   const fd = new FormData(f);
   const leeg = (k) => String(fd.get(k) || '').trim() || null;
@@ -820,6 +894,7 @@ async function bewaarAfspraak(f) {
     notitie: leeg('notitie'),
     categorie: fd.get('categorie') || 'gewoon',
     link: leeg('link'),
+    in_agenda: fd.get('in_agenda') === 'on',
     keuzes: (() => { const k = String(fd.get('keuzes') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8); return k.length ? k : null; })()
   };
   velden.dagen = 1;
@@ -834,13 +909,16 @@ async function bewaarAfspraak(f) {
   if (fd.get('heledag') === 'on') { velden.begin_tijd = null; velden.eind_tijd = null; velden.vertrek = null; }
   const sv = f.dataset.sv;
   if (sv) {
-    const wie = String(fd.get('bijwie') || '').trim();
+    let wie = String(fd.get('bijwie') || '').trim();
+    const bekend = JSON.parse(vel.dataset.vrienden || '[]').find((x) => x.naam.toLowerCase() === wie.toLowerCase());
+    if (bekend) wie = bekend.naam;
     const komt = fd.get('richting') === 'komt';
     const kind = f.dataset.kind;
     if (sv === 'spelen') velden.titel = komt ? (wie ? `${wie} komt spelen` : 'Vriendje komt spelen') + (kind ? ` bij ${kind}` : '') : `Spelen ${kind}${wie ? ' bij ' + wie : ''}`.trim();
     else velden.titel = komt ? (wie ? `Visite: ${wie}` : 'Visite') : (wie ? `Op visite bij ${wie}` : 'Op visite');
     if (komt) { velden.plek = velden.plek || 'Thuis'; velden.vertrek = null; if (sv === 'visite') { velden.brengt_id = null; velden.haalt_id = null; } }
     else if (sv === 'spelen' && wie && !velden.plek) velden.plek = 'Bij ' + wie;
+    if (wie) await onthoudVriend(wie, komt || /^Bij /.test(velden.plek || '') ? null : velden.plek);
     velden.titel = velden.titel.slice(0, 80);
   }
   if (!velden.titel) throw new Error('Vul in wat het is.');
@@ -996,6 +1074,7 @@ async function verwerkFormulier(f) {
     if (soort === 'keer') await bewaarKeer(f);
     if (soort === 'afspraak') await bewaarAfspraak(f);
     if (soort === 'todo') await bewaarTodo(f);
+    if (soort === 'etenweek') await bewaarEtenWeek(f);
     if (soort === 'todo-snel') { await api.voegToe('gp_todo', { tekst: f.tekst.value.trim() }); meld('Toegevoegd'); return route(); }
     vel.close();
     meld('Opgeslagen');
@@ -1110,6 +1189,22 @@ document.addEventListener('click', async (e) => {
       const ids = wie === 'gezin' ? gezinsleden().map((p) => p.id) : [wie];
       return await afspraakVel(null, el.dataset.datum, { categorie: el.dataset.stapsoort, personen: ids });
     }
+    if (el.dataset.doe === 'etenweek') return etenWeekVel();
+    if (el.dataset.doe === 'agendalink' || el.dataset.doe === 'agendanieuw') {
+      if (el.dataset.doe === 'agendanieuw' && !confirm('Een nieuwe link maken? De oude link werkt dan niet meer.')) return;
+      const s = await api.rpc('gp_agenda_link', { p_nieuw: el.dataset.doe === 'agendanieuw' });
+      const url = `${window.GP_CONFIG.url}/functions/v1/gezin-agenda?s=${s}`;
+      document.getElementById('agendaVak').innerHTML = `<label class="veld">Jouw link (geheim houden)<input readonly value="${esc(url)}" onclick="this.select()"></label>
+        <div class="knoppen"><button type="button" class="knop" data-doe="agendakopie">Link kopiëren</button><button type="button" class="knop licht" data-doe="agendanieuw">Nieuwe link maken</button></div>
+        <ol class="klein uitleg"><li>Open <b>calendar.google.com</b> op een computer (in de telefoon-app kan dit niet).</li><li>Klik links bij <b>Andere agenda's</b> op <b>+</b> en kies <b>Via URL</b>.</li><li>Plak de link en klik op <b>Agenda toevoegen</b>.</li></ol>
+        <p class="klein">Google haalt de agenda zelf op, meestal een paar keer per dag. Een wijziging staat er dus niet meteen in.</p>`;
+      return;
+    }
+    if (el.dataset.doe === 'agendakopie') {
+      const inp = document.querySelector('#agendaVak input');
+      try { await navigator.clipboard.writeText(inp.value); meld('Gekopieerd'); } catch (e) { inp.select(); }
+      return;
+    }
     if (el.dataset.doe === 'plakvoorstel') {
       const tekst = vel.querySelector('#plakTekst').value.trim();
       if (!tekst) return meld('Plak eerst de tekst.', true);
@@ -1141,11 +1236,35 @@ document.addEventListener('click', async (e) => {
 // Tik naast het onderblad sluit het.
 vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
 vel.addEventListener('close', stopDicteren);
+const tijdNaarMin = (t) => { const [u, m] = t.split(':').map(Number); return u * 60 + m; };
+const minNaarTijd = (n) => { n = Math.max(0, Math.min(n, 23 * 60 + 45)); return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };
+function zetTijd(k, waarde) {
+  const [u, m] = waarde.split(':');
+  for (const [sel, w] of [[k.querySelector('[data-tk="u"]'), u], [k.querySelector('[data-tk="m"]'), m]]) {
+    if (![...sel.options].some((o) => o.value === w)) sel.add(new Option(w, w));
+    sel.value = w;
+  }
+  k.querySelector('input').value = waarde;
+}
+
+// Bekend vriendje gekozen: adres invullen.
+vel.addEventListener('input', (e) => {
+  if (e.target.name !== 'bijwie') return;
+  const v = JSON.parse(vel.dataset.vrienden || '[]').find((x) => x.naam.toLowerCase() === e.target.value.trim().toLowerCase());
+  const plek = e.target.form.querySelector('input[name="plek"]');
+  if (v && v.plek && plek && (!plek.value || plek.dataset.auto)) { plek.value = v.plek; plek.dataset.auto = '1'; }
+});
+
 vel.addEventListener('change', (e) => {
   if (e.target.dataset.tk) {
     const k = e.target.closest('.tijdkies');
+    const veld = k.querySelector('input');
+    const oud = veld.value;
     const u = k.querySelector('[data-tk="u"]').value;
-    k.querySelector('input').value = u ? `${u}:${k.querySelector('[data-tk="m"]').value}` : '';
+    veld.value = u ? `${u}:${k.querySelector('[data-tk="m"]').value}` : '';
+    // Begintijd verschoven: eindtijd schuift evenveel mee.
+    const eind = veld.name === 'begin_tijd' && veld.form && veld.form.querySelector('input[name="eind_tijd"]');
+    if (eind && oud && veld.value && eind.value) zetTijd(eind.closest('.tijdkies'), minNaarTijd(tijdNaarMin(eind.value) + tijdNaarMin(veld.value) - tijdNaarMin(oud)));
     return;
   }
   if (e.target.name !== 'fotos') return;

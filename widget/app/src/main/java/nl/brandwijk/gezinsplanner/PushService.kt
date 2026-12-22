@@ -23,6 +23,10 @@ class PushService : FirebaseMessagingService() {
         if (!Api.ingelogd) return
         Werk.nu(this)
         val d = bericht.data
+        if (d["soort"] == "avond") {
+            if (Api.avondmelding) Push.toon(this, 7700, d["naam"].orEmpty(), d["tekst"].orEmpty(), d["datum"])
+            return
+        }
         if (d["soort"] != "nieuws" || d["door"] == Api.mijnId || !Api.meldingen) return
         Push.toon(this, d["id"]?.toIntOrNull() ?: 0, d["naam"].orEmpty(), d["tekst"].orEmpty(), d["datum"])
     }
@@ -57,8 +61,19 @@ object Push {
 
     /** Haalt het token van deze telefoon op en meldt het aan. Blokkeert niet de hoofdthread als je hem in een coroutine aanroept. */
     suspend fun aanmelden() {
-        val token = FirebaseMessaging.getInstance().token.await()
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.meldTelefoonAan(token) }
+        try {
+            val token = FirebaseMessaging.getInstance().token.await()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Api.meldTelefoonAan(token) }
+            Api.pushStatus = "Aangemeld om " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (e: Exception) {
+            Api.pushStatus = "Aanmelden mislukt: " + (e.message ?: e.javaClass.simpleName).take(160)
+            throw e
+        }
+    }
+
+    /** Opnieuw aanmelden als dat meer dan een dag geleden is (of mislukte). */
+    suspend fun zoNodig() {
+        if (System.currentTimeMillis() - Api.pushOp > 24 * 3600_000L) runCatching { aanmelden() }
     }
 
     suspend fun afmelden() {
