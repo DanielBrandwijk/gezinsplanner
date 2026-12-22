@@ -187,3 +187,34 @@ main > h2 { margin: 4px 0 8px; font-size: 1rem; }
 .vinkje[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
 .todotekst { flex: 1; min-width: 0; min-height: 52px; padding: 8px 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
 .todo.klaar b { color: var(--zacht); text-decoration: line-through; font-weight: 400; }
+
+/* Keukenscherm: leesbaar van een afstand */
+body.keukenmodus .balk { display: none; }
+body.keukenmodus main { max-width: none; padding: 20px 24px; }
+.keuken { font-size: clamp(16px, 1.6vw, 24px); }
+.kk-kop { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-bottom: 18px; }
+.kk-klok { font-size: 3.4em; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.kk-datum { flex: 1; font-size: 1.5em; font-weight: 700; }
+.kk-datum small { font-size: .6em; }
+.kk-knoppen { display: flex; gap: 10px; }
+.kk-twee { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+.kk-dag { display: block; padding: 16px 20px; color: inherit; text-decoration: none; background: var(--kaart); border: 1px solid var(--rand); border-radius: 18px; }
+.kk-dag h2 { font-size: 1.5em; margin: 0 0 8px; }
+.kk-dag h2 small { display: inline; font-size: .6em; }
+.kk-balk { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 6px 12px; background: var(--tint); border-radius: 10px; font-weight: 600; }
+.kk-rij { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-top: 1px solid var(--rand); }
+.kk-rij > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kk-rij small { font-size: .75em; }
+.kk-rij .p { width: 1.9em; height: 1.9em; font-size: .85em; }
+.kk-rij .p.klein { width: 1.4em; height: 1.4em; font-size: .6em; vertical-align: middle; }
+.kk-rij .t { font-variant-numeric: tabular-nums; color: var(--zacht); }
+.kk-tijd { display: grid; justify-items: center; width: 3.2em; flex: none; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.kk-tijd small { font-size: .6em; font-weight: 400; }
+.kk-afs.medisch .kk-tijd { color: #b3261e; }
+.kk-afs.belangrijk .kk-tijd { color: #b07800; }
+.kk-vak { width: 1.2em; height: 1.2em; flex: none; margin: 0 .35em; border: 2px solid var(--zacht); border-radius: 5px; }
+.kk-leeg { color: var(--zacht); margin: 8px 0; }
+.kk-week { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.kk-mini { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; color: inherit; text-decoration: none; font-size: .8em; background: var(--kaart); border: 1px solid var(--rand); border-radius: 14px; overflow-wrap: anywhere; }
+.kk-mini b { font-size: 1.15em; }
+@media (max-width: 760px) { .kk-twee { grid-template-columns: 1fr; } .kk-week { grid-template-columns: 1fr 1fr; } .keuken { font-size: 16px; } }

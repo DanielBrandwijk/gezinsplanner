@@ -39,6 +39,7 @@ const PAGINAS = {
   week: { naam: 'Week', icoon: 'week', maak: weekScherm },
   vast: { naam: 'Vast', icoon: 'vast', maak: vastScherm },
   todo: { naam: 'To-do', icoon: 'todo', maak: todoScherm },
+  keuken: { maak: keukenScherm },
   instellingen: { maak: instellingenScherm }
 };
 
@@ -284,6 +285,82 @@ function afspraakRegel(a) {
     </button>`;
 }
 
+/* ---------- Keukenscherm ---------- */
+let keukenKlok = null;
+let wekker = null;
+async function laatWakker(aan) {
+  try {
+    if (aan && 'wakeLock' in navigator) { wekker = await navigator.wakeLock.request('screen'); wekker.addEventListener('release', () => { wekker = null; }); }
+    else if (!aan && wekker) { await wekker.release(); wekker = null; }
+  } catch (e) { /* niet toegestaan of niet ondersteund */ }
+}
+const klokTekst = () => new Date().toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+
+function keukenDag(d, titel, rijen, afs, todos) {
+  const r = rijen.filter((x) => x.datum === d);
+  const vind = (t) => r.find((x) => x.taak === t);
+  const delen = [];
+  const vrij = vind('vrij');
+  if (vrij) delen.push(`<div class="kk-balk">☀ ${esc(vrij.tekst)}, geen school</div>`);
+  r.filter((x) => x.taak === 'werk').forEach((w) => delen.push(`<div class="kk-balk">${rondje(w.wie_id)} ${esc(naam(w.wie_id))} werkt (${(DAGDEEL[w.tekst] || '').toLowerCase()})</div>`));
+  const regels = ['oppas', 'brengen', 'overblijf', 'halen'].map((t) => {
+    const x = vind(t);
+    if (!x || x.vervalt) return '';
+    return `<div class="kk-rij">${rondje(x.wie_id)}<span>${TAKEN[t].naam}${x.waarschuwing ? ' <span class="let let-fout">let op</span>' : ''}</span><span class="t">${tijd(x.tijd)}</span></div>`;
+  });
+  const eten = vind('eten');
+  if (eten && !eten.vervalt && eten.tekst) regels.push(`<div class="kk-rij"><span class="p eten" aria-hidden="true">🍲</span><span>${esc(eten.tekst)}</span></div>`);
+  afs.filter((a) => a.datum === d && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => {
+    const vv = [a.brengt_id ? `${rondje(a.brengt_id, 'klein')} brengt` : '', a.haalt_id ? `${rondje(a.haalt_id, 'klein')} haalt` : ''].filter(Boolean).join(' ');
+    const sub = [a.plek || (a.plek_wisselt ? 'plek nog invullen' : ''), vv].filter(Boolean).join(' · ');
+    regels.push(`<div class="kk-rij kk-afs${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}"><span class="kk-tijd">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || '★')}</span><span>${catTeken(a.categorie)}${esc(a.titel)}${a.keuze ? ': ' + esc(a.keuze) : ''}${sub ? `<small>${sub}</small>` : ''}</span></div>`);
+  });
+  todos.filter((t) => t.datum === d || (titel === 'Vandaag' && t.datum < d)).forEach((t) => regels.push(`<div class="kk-rij"><span class="kk-vak" aria-hidden="true"></span><span>${esc(t.tekst)}${t.wie_id ? `<small>${esc(naam(t.wie_id))}</small>` : ''}</span></div>`));
+  const inhoud = regels.filter(Boolean).join('') || '<p class="kk-leeg">Niets bijzonders</p>';
+  return `<a class="kk-dag" href="#/dag/${d}"><h2>${titel} <small>${esc(dagNaam(d))}</small></h2>${delen.join('')}${inhoud}</a>`;
+}
+
+function keukenMini(d, rijen, afs) {
+  const r = rijen.filter((x) => x.datum === d);
+  const vind = (t) => r.find((x) => x.taak === t);
+  const regels = [];
+  const vrij = vind('vrij');
+  if (vrij) regels.push(`☀ ${esc(vrij.tekst)}`);
+  r.filter((x) => x.taak === 'werk').forEach((w) => regels.push(`${esc(naam(w.wie_id))} werkt`));
+  afs.filter((a) => a.datum === d && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => regels.push(`${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}`));
+  const eten = vind('eten');
+  if (eten && !eten.vervalt && eten.tekst) regels.push(`🍲 ${esc(eten.tekst)}`);
+  return `<a class="kk-mini" href="#/dag/${d}"><b>${esc(kortNaam(d))}</b>${regels.map((x) => `<span>${x}</span>`).join('') || '<span class="kk-leeg">Rustig</span>'}</a>`;
+}
+
+async function keukenScherm() {
+  const nr = schermNr;
+  const v = vandaag();
+  const eind = plus(v, 6);
+  const [{ rijen, oud }, { rijen: afs }, todos] = await Promise.all([
+    overzicht(v, eind), agenda(v, eind),
+    api.haal('gp_todo', `select=*&klaar=is.false&datum=lte.${plus(v, 1)}&order=datum.asc`).catch(() => [])
+  ]);
+  if (nr !== schermNr) return;
+  const wakker = lees('keuken-wakker', true);
+  scherm.innerHTML = `<div class="keuken">
+      <div class="kk-kop"><div class="kk-klok" id="kkKlok">${klokTekst()}</div>
+        <div class="kk-datum">${esc(groot(dagNaam(v)))}<small>Week ${weeknr(v)}</small></div>
+        <div class="kk-knoppen">${'wakeLock' in navigator ? `<button class="knop licht" data-doe="wakker" aria-pressed="${wakker}">${wakker ? 'Scherm blijft aan' : 'Scherm mag uit'}</button>` : ''}<a class="knop licht" href="#/dag">Sluiten</a></div></div>
+      <div class="kk-twee">${keukenDag(v, 'Vandaag', rijen, afs, todos)}${keukenDag(plus(v, 1), 'Morgen', rijen, afs, todos)}</div>
+      <div class="kk-week">${[2, 3, 4, 5, 6].map((i) => keukenMini(plus(v, i), rijen, afs)).join('')}</div>
+      ${standRegel(oud)}
+    </div>`;
+  if (wakker) laatWakker(true);
+  // Klok elke 15 seconden; gegevens elke 5 minuten en na middernacht opnieuw.
+  let tik = 0;
+  keukenKlok = setInterval(() => {
+    const el = document.getElementById('kkKlok');
+    if (el) el.textContent = klokTekst();
+    if (++tik >= 20 || vandaag() !== v) route();
+  }, 15000);
+}
+
 /* ---------- Week ---------- */
 async function weekScherm([d]) {
   const ma = maandagVan(isDatum(d) ? d : vandaag());
@@ -378,6 +455,8 @@ async function instellingenScherm() {
       ${personen.map((p) => `<button class="persoon" data-persoon="${p.id}">${rondje(p.id)}<span><b>${esc(p.naam)}</b><small>${SOORTEN[p.soort]}${p.actief ? '' : ', verborgen'}${p.user_id ? ', heeft een account' : ''}</small></span></button>`).join('')}
       <button class="knop licht breed" data-persoon="">Persoon toevoegen</button>
     </section>
+    <section class="kaart vol"><h2>Keukenscherm</h2><p class="klein">Groot overzicht van vandaag, morgen en de dagen erna, voor een tablet of scherm in de keuken. Werkt zichzelf bij.</p>
+      <a class="knop licht breed" href="#/keuken">Keukenscherm openen</a></section>
     <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
       <button class="knop licht" data-doe="uitloggen">Uitloggen</button></section>
     ${installeer ? '<button class="knop breed" data-doe="installeer">Zet de planner op je telefoon</button>' : ''}`;
@@ -685,7 +764,9 @@ async function route() {
   const [pagina = '', ...delen] = location.hash.replace(/^#\/?/, '').split('/');
   const P = PAGINAS[pagina] || PAGINAS[''];
   scherm.dataset.pagina = pagina;
-  toonTabs(PAGINAS[pagina] ? pagina : '');
+  clearInterval(keukenKlok);
+  document.body.classList.toggle('keukenmodus', pagina === 'keuken');
+  if (pagina === 'keuken') { tabs.hidden = true; } else { laatWakker(false); toonTabs(PAGINAS[pagina] ? pagina : ''); }
   try {
     await P.maak(delen);
   } catch (e) {
@@ -778,6 +859,14 @@ document.addEventListener('click', async (e) => {
       vel.close(); meld('Gestopt'); return route();
     }
     if (el.dataset.dicteer) return dicteer(el, document.getElementById(el.dataset.dicteer));
+    if (el.dataset.doe === 'wakker') {
+      const aan = !lees('keuken-wakker', true);
+      bewaar('keuken-wakker', aan);
+      await laatWakker(aan);
+      el.setAttribute('aria-pressed', String(aan));
+      el.textContent = aan ? 'Scherm blijft aan' : 'Scherm mag uit';
+      return;
+    }
     if (el.dataset.doe === 'gezien') {
       await api.bewaarRij('gp_gezien', { user_id: api.mijnId(), tot: el.dataset.tot }, 'user_id');
       return route();
@@ -858,7 +947,7 @@ vel.addEventListener('change', (e) => {
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast', 'todo'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast', 'todo', 'keuken'].includes(scherm.dataset.pagina)) route();
 });
 
 window.addEventListener('hashchange', route);
