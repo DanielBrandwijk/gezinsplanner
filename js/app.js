@@ -230,12 +230,16 @@ async function dagScherm([d]) {
   const nr = schermNr;
   const v = vandaag();
   const sub = d === v ? 'Vandaag' : d === plus(v, 1) ? 'Morgen' : d === plus(v, -1) ? 'Gisteren' : '';
+  const strook = [-3, -2, -1, 0, 1, 2, 3].map((i) => {
+    const x = plus(d, i);
+    const dt = new Date(x + 'T12:00');
+    return `<a class="dagje${i === 0 ? ' gekozen' : ''}${x === v ? ' vandaag' : ''}" href="#/dag/${x}" ${i === 0 ? 'aria-current="date"' : ''} aria-label="${esc(dagNaam(x))}">${dt.toLocaleDateString('nl-NL', { weekday: 'short' }).replace('.', '')}<b>${dt.getDate()}</b></a>`;
+  }).join('');
   const kop = `<div class="dagkop">
-      <a class="blader" href="#/dag/${plus(d, -1)}" aria-label="Vorige dag">‹</a>
-      <h1>${esc(groot(dagNaam(d)))}${sub ? `<small>${sub}</small>` : ''}</h1>
+      <div class="dagtitel"><small>${sub || '&nbsp;'}</small><h1>${esc(groot(dagNaam(d)))}</h1></div>
       ${d === v ? '' : '<a class="naarvandaag" href="#/dag">Vandaag</a>'}
-      <a class="blader" href="#/dag/${plus(d, 1)}" aria-label="Volgende dag">›</a>
-    </div>`;
+    </div>
+    <nav class="strook" aria-label="Andere dag"><a class="blader" href="#/dag/${plus(d, -7)}" aria-label="Week terug">‹</a>${strook}<a class="blader" href="#/dag/${plus(d, 7)}" aria-label="Week verder">›</a></nav>`;
   scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
   const [{ rijen, oud }, { rijen: afs }, nieuws, todos] = await Promise.all([
     overzicht(d, d), agenda(d, d),
@@ -249,15 +253,15 @@ async function dagScherm([d]) {
   const vrij = rijen.find((r) => r.taak === 'vrij');
   const per = Object.fromEntries(rijen.filter((r) => r.taak !== 'werk' && r.taak !== 'vrij').map((r) => [r.taak, r]));
   const werker = werk.length ? naam(werk[0].wie_id) : '';
-  const regels = VOLGORDE.filter((t) => per[t] || t === 'eten').map((t) => taakRegel(t, per[t], werker));
   const ontbreekt = VOLGORDE.filter((t) => !per[t] && t !== 'eten' && !(vrij && SCHOOL.includes(t)));
 
   scherm.innerHTML = kop
     + nieuwsKaart(nieuws)
-    + (vrij ? `<div class="werk vrij"><span class="p eten" aria-hidden="true">☀</span><span><b>${esc(vrij.tekst)}</b><small>Geen school</small></span></div>` : '')
-    + werk.map((w) => `<button class="werk" data-werk="${w.wie_id}">${rondje(w.wie_id)}<span><b>${esc(naam(w.wie_id))} werkt</b><small>${DAGDEEL[w.tekst] || ''}</small></span></button>`).join('')
-    + `<div class="kaart">${regels.join('')}</div>`
-    + (afs.length ? `<h2>Afspraken</h2><div class="kaart">${afs.map(afspraakRegel).join('')}</div>` : '')
+    + (vrij ? `<div class="band vrij"><span aria-hidden="true">☀</span><span><b>${esc(vrij.tekst)}</b> · geen school</span></div>` : '')
+    + werk.map((w) => `<button class="band" data-werk="${w.wie_id}" style="--k:${kleurVan(w.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(w.wie_id))} werkt</b> · ${(DAGDEEL[w.tekst] || '').toLowerCase()}</span></button>`).join('')
+    + (per.oppas && !per.oppas.vervalt ? `<button class="band" data-taak="oppas" style="--k:${kleurVan(per.oppas.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(per.oppas.wie_id))} past op</b>${taakLabel(per.oppas, werker) ? ' ' + taakLabel(per.oppas, werker) : ''}</span></button>` : '')
+    + tijdlijn(per, afs, werker)
+    + taakRegel('eten', per.eten, werker)
     + (mijnTodos.length ? `<h2>To-do</h2><div class="kaart">${mijnTodos.map(todoRegel).join('')}</div>` : '')
     + `<div class="toevoegen"><button data-nieuw="">+ Afspraak</button>${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button></div>`
     + standRegel(oud);
@@ -267,11 +271,57 @@ async function dagScherm([d]) {
   scherm.dataset.todo = JSON.stringify(mijnTodos);
 }
 
+const kleurVan = (id) => (pers(id) || {}).kleur || '#8a7f74';
+
+function taakLabel(r, werker) {
+  if (r.waarschuwing) return `<span class="let let-fout">${esc(naam(r.wie_id))} ${r.taak === 'oppas' ? 'is niet ingesteld' : 'werkt dan'}</span>`;
+  if (r.bron === 'werk' && r.vervalt) return `<span class="let">vervalt, ${esc(werker)} werkt</span>`;
+  if (r.bron === 'werk') return `<span class="let">omdat ${esc(werker)} werkt</span>`;
+  if (r.bron === 'uitzondering') return `<span class="let">${r.vervalt ? 'vervalt deze keer' : 'anders dan normaal'}</span>`;
+  return '';
+}
+
+const SCHOOLZIN = { brengen: ['brengt naar school', 'Brengen school'], overblijf: ['doet de overblijf', 'Overblijf'], halen: ['haalt uit school', 'Halen school'] };
+const STANDAARDTIJD = { brengen: '08:00', overblijf: '12:00', halen: '15:00' };
+
+// Eén punt op de tijdlijn: tijd links, gekleurde stip, kaartje.
+function punt({ tijd: t = '', weg = false, kleur = '#c9bfb3', klasse = '', inhoud }) {
+  return `<li class="tl${klasse ? ' ' + klasse : ''}"><span class="tl-t">${weg ? '<small>weg</small>' : ''}${t}</span><span class="tl-stip" style="--k:${kleur}" aria-hidden="true"></span>${inhoud}</li>`;
+}
+
+function tijdlijn(per, afs, werker) {
+  const items = [];
+  for (const t of ['brengen', 'overblijf', 'halen']) {
+    const r = per[t];
+    if (!r) continue;
+    const label = taakLabel(r, werker);
+    const kop = r.vervalt ? `${SCHOOLZIN[t][1]}: niemand` : `${esc(naam(r.wie_id))} ${SCHOOLZIN[t][0]}`;
+    items.push({
+      sort: tijd(r.tijd) || STANDAARDTIJD[t],
+      html: punt({ tijd: tijd(r.tijd), kleur: r.vervalt ? '' : kleurVan(r.wie_id), klasse: r.vervalt ? 'uit' : '',
+        inhoud: `<button class="tl-kaart" data-taak="${t}"><b>${kop}</b>${label ? `<small>${label}</small>` : ''}</button>` })
+    });
+  }
+  for (const a of afs) {
+    const hele = !a.begin_tijd && !a.vertrek;
+    const kleur = a.categorie === 'medisch' ? '#c4453b' : kleurVan(a.brengt_id || a.personen[0]);
+    items.push({
+      sort: hele ? '00:00' : tijd(a.vertrek || a.begin_tijd),
+      html: punt({ tijd: hele ? (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>') : tijd(a.vertrek || a.begin_tijd), weg: !!a.vertrek, kleur,
+        klasse: [a.categorie !== 'gewoon' ? a.categorie : '', a.gaat_niet_door ? 'uit' : ''].filter(Boolean).join(' '),
+        inhoud: afspraakKaart(a) })
+    });
+  }
+  if (!items.length) return '<p class="leegte">Geen school en geen afspraken.</p>';
+  items.sort((x, y) => x.sort.localeCompare(y.sort));
+  return `<ol class="tijdlijn">${items.map((x) => x.html).join('')}</ol>`;
+}
+
 function taakRegel(t, r, werker) {
   if (t === 'eten') {
     const leeg = !r || r.vervalt || !r.tekst;
-    const anders = r && r.bron === 'uitzondering' && !leeg ? '<small><span class="let">anders dan normaal</span></small>' : '';
-    return `<button class="taak" data-taak="eten"><span class="p eten" aria-hidden="true">🍲</span><span><b>${leeg ? 'Eten' : esc(r.tekst)}</b>${leeg ? '<small>Nog niet ingevuld</small>' : anders}</span></button>`;
+    const anders = r && r.bron === 'uitzondering' && !leeg ? ' <span class="let">anders dan normaal</span>' : '';
+    return `<button class="etenvak${leeg ? ' leeg' : ''}" data-taak="eten"><span aria-hidden="true">🍲</span><span>${leeg ? 'Eten: nog niet ingevuld' : 'Vanavond: <b>' + esc(r.tekst) + '</b>'}${anders}</span></button>`;
   }
   let label = '';
   if (r.waarschuwing) label = `<span class="let let-fout">${esc(naam(r.wie_id))} ${r.taak === 'oppas' ? 'is niet ingesteld' : 'werkt dan'}</span>`;
@@ -301,8 +351,7 @@ function vervoer(wie, anders, waarschuwing, woord) {
 function keuzeRegel(a) {
   const knoppen = [...a.keuzes, ''].map((k) => `<button type="button" class="kies" data-kies="${esc(k)}" data-id="${a.afspraak_id}" aria-pressed="${(a.keuze || '') === k}">${k ? esc(k) : 'Niet'}</button>`).join('');
   const gekozen = !!a.keuze;
-  return `<div class="taak keuzevak${gekozen ? '' : ' stil'}">
-      <span class="tijdvak">${gekozen ? tijd(a.begin_tijd) : ''}</span>
+  return `<div class="tl-kaart keuzevak${gekozen ? '' : ' stil'}">
       <span><b>${esc(a.titel)}${gekozen ? ': ' + esc(a.keuze) : ''}</b><small>${gekozen ? [tijdvak(a), a.notitie ? esc(a.notitie) : ''].filter(Boolean).join(' · ') : 'Niets gekozen, dus niet'}</small>
         ${gekozen && (a.brengt_id || a.haalt_id) ? `<small><span class="vervoer">${[vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].join('')}</span></small>` : ''}
         <span class="kiesrij" role="group" aria-label="${esc(a.titel)}">${knoppen}</span></span>
@@ -310,20 +359,19 @@ function keuzeRegel(a) {
     </div>`;
 }
 
-function afspraakRegel(a) {
+function afspraakKaart(a) {
   if (a.keuzes && a.keuzes.length) return keuzeRegel(a);
   const plek = a.plek ? esc(a.plek) + (a.plek_anders ? ' <span class="let">deze keer</span>' : '') : (a.plek_wisselt ? '<span class="let let-fout">plek nog invullen</span>' : '');
   const vv = [vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].filter(Boolean);
   const regels = [
-    [tijdvak(a), plek].filter(Boolean).join(' · '),
+    [a.vertrek && a.begin_tijd ? 'begint ' + tijd(a.begin_tijd) + (a.eind_tijd ? ', tot ' + tijd(a.eind_tijd) : '') : a.eind_tijd ? 'tot ' + tijd(a.eind_tijd) : '', plek].filter(Boolean).join(' · '),
     a.personen.length ? wieGaan(a.personen) : '',
     vv.length ? `<span class="vervoer">${vv.join('')}</span>` : '',
     [a.notitie ? esc(a.notitie.length > 90 ? a.notitie.slice(0, 90) + '…' : a.notitie) : '', a.bijlagen ? `📎 ${a.bijlagen}` : '', a.link ? '🔗 bericht' : ''].filter(Boolean).join(' · ')
   ].filter(Boolean);
   const doel = a.herhaling === 'geen' ? `data-afspraak="${a.afspraak_id}"` : `data-keer="${a.afspraak_id}"`;
-  return `<button class="taak${a.gaat_niet_door ? ' uit' : ''}${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}" ${doel}>
-      <span class="tijdvak">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : '<small>hele</small>dag'))}</span>
-      <span><b>${catTeken(a.categorie)}${esc(a.titel)}</b>${a.gaat_niet_door ? '<small><span class="let">gaat deze keer niet door</span></small>' : ''}${regels.map((r) => `<small>${r}</small>`).join('')}</span>
+  return `<button class="tl-kaart" ${doel}>
+      <b>${catTeken(a.categorie)}${esc(a.titel)}</b>${a.gaat_niet_door ? '<small><span class="let">gaat deze keer niet door</span></small>' : ''}${regels.map((r) => `<small>${r}</small>`).join('')}
     </button>`;
 }
 

@@ -1,13 +1,15 @@
 :root {
   color-scheme: light;
-  --achter: #eef2f3; --kaart: #fff; --rand: #d3dcdf; --tekst: #1c2b33; --zacht: #53656e;
-  --balk: #1f4354; --opbalk: #fff; --accent: #1f6f8b; --opaccent: #fff; --tint: #dcebf0; --let: #fff1cf; --fout: #a02020;
+  --achter: #f6f3ee; --kaart: #fff; --rand: #ece5dc; --tekst: #2b2622; --zacht: #7d7268;
+  --balk: #f6f3ee; --opbalk: #2b2622; --accent: #2a6b72; --opaccent: #fff; --tint: #efe8df; --let: #fbefd6; --fout: #a02020;
+  --schaduw: 0 1px 2px rgb(60 40 20 / .06), 0 4px 14px rgb(60 40 20 / .05); --lijn: #e6dfd5;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --achter: #121a1e; --kaart: #1c272c; --rand: #33444b; --tekst: #e6eef1; --zacht: #a3b4bb;
-    --balk: #16303c; --opbalk: #e6eef1; --accent: #6fc0dc; --opaccent: #0c1f27; --tint: #1f3a45; --let: #4a3b12; --fout: #ff9d8c;
+    --achter: #1b1815; --kaart: #26221e; --rand: #3a342e; --tekst: #f1ebe4; --zacht: #b2a698;
+    --balk: #1b1815; --opbalk: #f1ebe4; --accent: #7fc4c9; --opaccent: #10292b; --tint: #332d27; --let: #4a3b12; --fout: #ff9d8c;
+    --schaduw: 0 1px 2px rgb(0 0 0 / .3); --lijn: #3a342e;
   }
 }
 * { box-sizing: border-box; }
@@ -25,7 +27,7 @@ main:focus { outline: none; }
 .knop-rond { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -10px; color: inherit; }
 
 main { max-width: 640px; margin: 0 auto; padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
-.kaart { background: var(--kaart); border: 1px solid var(--rand); border-radius: 14px; padding: 4px 14px; margin-bottom: 14px; }
+.kaart { background: var(--kaart); border: 0; border-radius: 20px; padding: 4px 16px; margin-bottom: 14px; box-shadow: var(--schaduw); }
 .kaart.vol { padding: 16px; }
 .klein { font-size: .9rem; color: var(--zacht); }
 .midden { text-align: center; }
@@ -235,3 +237,45 @@ body.keukenmodus main { max-width: none; padding: 20px 24px; }
 .voorstel { padding: 10px 12px; background: var(--tint); border-radius: 10px; }
 form:has(input[name="heledag"]:checked) .tijden { display: none; }
 form:has(input[name="richting"][value="komt"]:checked) .alleen-gaat { display: none; }
+
+/* ===== Stijl: tijdlijn met warme kleuren ===== */
+.balk { border-bottom: 1px solid var(--rand); }
+main > h2, .sec { margin: 18px 6px 8px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--zacht); }
+.dagkop { align-items: flex-end; margin: 4px 0 10px; }
+.dagtitel small { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--zacht); }
+.dagtitel h1 { font-size: 1.7rem; }
+.strook { display: flex; align-items: center; gap: 4px; margin: 0 -6px 14px; }
+.strook .blader { width: 36px; height: 52px; border: 0; background: none; box-shadow: none; color: var(--zacht); }
+.dagje { flex: 1; display: grid; justify-items: center; gap: 0; padding: 6px 0; min-height: 52px; font-size: .75rem; color: var(--zacht); text-decoration: none; border-radius: 14px; position: relative; }
+.dagje b { font-size: 1.05rem; color: var(--tekst); }
+.dagje.gekozen { background: var(--tekst); color: var(--achter); }
+.dagje.gekozen b { color: var(--achter); }
+.dagje.vandaag::after { content: ""; position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.dagje.gekozen.vandaag::after { background: var(--achter); }
+.band { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-bottom: 8px; padding: 10px 14px; font: inherit; font-size: .95rem; text-align: left; color: color-mix(in srgb, var(--k, #8a7f74) 75%, var(--tekst)); background: color-mix(in srgb, var(--k, #8a7f74) 14%, var(--kaart)); border: 0; border-radius: 14px; cursor: pointer; }
+.band b { font-weight: 700; }
+.band.vrij { --k: #b07800; cursor: default; }
+.band .stip { width: 12px; height: 12px; border-radius: 50%; background: var(--k); flex: none; }
+.tijdlijn { list-style: none; margin: 10px 0 12px; padding: 0; position: relative; }
+.tijdlijn::before { content: ""; position: absolute; left: 61px; top: 14px; bottom: 14px; width: 2px; background: var(--lijn); border-radius: 1px; }
+.tl { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; }
+.tl-t { width: 46px; flex: none; padding-top: 12px; text-align: right; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tl-t small { display: block; font-size: .7rem; font-weight: 600; color: var(--zacht); }
+.tl-stip { width: 12px; height: 12px; flex: none; margin-top: 15px; border-radius: 50%; background: var(--k, #c9bfb3); box-shadow: 0 0 0 3px var(--achter); position: relative; z-index: 1; }
+.tl-kaart { flex: 1; min-width: 0; display: block; padding: 10px 14px; font: inherit; color: inherit; text-align: left; background: var(--kaart); border: 0; border-radius: 16px; box-shadow: var(--schaduw); cursor: pointer; overflow-wrap: anywhere; }
+.tl-kaart b { font-weight: 600; }
+.tl-kaart small { margin-top: 2px; }
+.tl.medisch .tl-kaart { background: color-mix(in srgb, #c4453b 9%, var(--kaart)); }
+.tl.medisch .tl-t { color: #b3261e; }
+.tl.belangrijk .tl-t { color: #b07800; }
+.tl.uit .tl-kaart b { color: var(--zacht); text-decoration: line-through; font-weight: 400; }
+.tl.uit .tl-stip { background: transparent; box-shadow: 0 0 0 3px var(--achter), inset 0 0 0 2px var(--lijn); }
+.tl-kaart.keuzevak { display: flex; align-items: flex-start; gap: 6px; cursor: default; }
+.tl-kaart.keuzevak > span { flex: 1; min-width: 0; }
+.etenvak { display: flex; align-items: center; gap: 10px; width: calc(100% - 68px); margin: 2px 0 14px 68px; min-height: 48px; padding: 10px 14px; font: inherit; color: inherit; text-align: left; background: transparent; border: 1.5px dashed var(--lijn); border-radius: 16px; cursor: pointer; }
+.etenvak.leeg { color: var(--zacht); }
+.toevoegen button { border-style: solid; border-color: var(--rand); color: var(--tekst); background: var(--kaart); }
+.nieuw { border: 0; box-shadow: var(--schaduw); background: color-mix(in srgb, var(--accent) 10%, var(--kaart)); border-radius: 20px; }
+.blader, .naarvandaag { box-shadow: var(--schaduw); border-color: transparent; }
+.tabs { border-top-color: var(--rand); }
+.tabs a[aria-current] { color: var(--tekst); }

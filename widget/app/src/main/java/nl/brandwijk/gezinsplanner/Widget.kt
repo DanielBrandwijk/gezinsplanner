@@ -50,13 +50,13 @@ import androidx.glance.color.ColorProvider as DagNacht
 
 const val PLANNER = "https://danielbrandwijk.github.io/gezinsplanner/"
 
-private val ACHTER = DagNacht(day = Color(0xFFFFFFFF), night = Color(0xFF172229))
-private val TEKST = DagNacht(day = Color(0xFF1B2A33), night = Color(0xFFE8EEF1))
-private val ZACHT = DagNacht(day = Color(0xFF5B6B73), night = Color(0xFFA9B6BC))
-private val ACCENT = DagNacht(day = Color(0xFF1F6F8B), night = Color(0xFF7CC4DE))
+private val ACHTER = DagNacht(day = Color(0xFFFBF9F6), night = Color(0xFF1F1C19))
+private val TEKST = DagNacht(day = Color(0xFF2B2622), night = Color(0xFFF1EBE4))
+private val ZACHT = DagNacht(day = Color(0xFF8A7F74), night = Color(0xFFB2A698))
+private val ACCENT = DagNacht(day = Color(0xFF2A6B72), night = Color(0xFF7FC4C9))
 private val ROOD = DagNacht(day = Color(0xFFB3261E), night = Color(0xFFFF8A80))
 private val GOUD = DagNacht(day = Color(0xFFB07800), night = Color(0xFFF2C14E))
-private val TINT = DagNacht(day = Color(0xFFE6EFF2), night = Color(0xFF22323A))
+private val TINT = DagNacht(day = Color(0xFFEFE8DF), night = Color(0xFF332D27))
 private val WIT = ColorProvider(Color.White)
 
 private val NL = Locale.forLanguageTag("nl-NL")
@@ -155,32 +155,31 @@ private fun Leeg(tekst: String, datum: LocalDate) {
 
 @Composable
 private fun RijView(r: Rij, datum: LocalDate) {
+    val boven = r.soort == "werk" || r.soort == "vrij"
     Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp).clickable(openDag(datum)), verticalAlignment = Alignment.CenterVertically) {
-        Box(GlanceModifier.width(46.dp), contentAlignment = Alignment.CenterStart) {
+        // Tijd
+        Box(GlanceModifier.width(42.dp), contentAlignment = Alignment.CenterEnd) {
             when {
-                r.afk != null -> Box(GlanceModifier.size(28.dp).background(kleur(r.kleur)).cornerRadius(14.dp), contentAlignment = Alignment.Center) {
-                    Text(r.afk, style = TextStyle(color = WIT, fontSize = 11.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-                }
-                r.soort == "afs" -> Column {
+                r.tijd != null -> Column(horizontalAlignment = Alignment.End) {
                     if (r.weg) Text("weg", style = TextStyle(color = ZACHT, fontSize = 10.sp))
-                    Text(r.tijd ?: if (r.cat == "belangrijk") "★" else "", style = TextStyle(
-                        color = when (r.cat) { "medisch" -> ROOD; "belangrijk" -> GOUD; else -> ACCENT },
-                        fontSize = 14.sp, fontWeight = FontWeight.Bold))
+                    Text(r.tijd, style = TextStyle(color = when (r.cat) { "medisch" -> ROOD; "belangrijk" -> GOUD; else -> TEKST }, fontSize = 13.sp, fontWeight = FontWeight.Bold))
                 }
-                else -> Box(GlanceModifier.size(28.dp).background(TINT).cornerRadius(if (r.soort == "todo") 6.dp else 14.dp), contentAlignment = Alignment.Center) {
-                    Text(when (r.soort) { "eten" -> "🍲"; "vrij" -> "☀"; "todo" -> ""; else -> "•" }, style = TextStyle(fontSize = 13.sp, color = TEKST))
-                }
+                r.soort == "eten" -> Text("🍲", style = TextStyle(fontSize = 13.sp))
+                r.soort == "todo" -> Box(GlanceModifier.size(14.dp).background(TINT).cornerRadius(4.dp)) {}
+                r.soort == "afs" -> Text(if (r.cat == "belangrijk") "★" else "dag", style = TextStyle(color = if (r.cat == "belangrijk") GOUD else ZACHT, fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                else -> Text("", style = TextStyle(fontSize = 1.sp))
             }
         }
+        Spacer(GlanceModifier.width(10.dp))
+        // Stip in de kleur van de persoon
+        Box(GlanceModifier.size(10.dp).background(if (r.kleur != null) kleur(r.kleur) else TINT).cornerRadius(5.dp)) {}
+        Spacer(GlanceModifier.width(10.dp))
         Column(GlanceModifier.defaultWeight()) {
             val teken = when (r.cat) { "medisch" -> "✚ "; "belangrijk" -> "★ "; else -> "" }
-            Text(teken + r.tekst, style = TextStyle(color = TEKST, fontSize = 14.sp, fontWeight = if (r.soort == "todo" || r.soort == "eten") FontWeight.Normal else FontWeight.Medium), maxLines = 1)
-            val onder = listOfNotNull(r.onder, if (r.let) (if (r.soort == "todo") "te laat" else "let op") else null).joinToString(" · ")
+            val tekst = if (boven && r.onder != null) "${r.tekst} · ${r.onder}" else r.tekst
+            Text(teken + tekst, style = TextStyle(color = TEKST, fontSize = 14.sp, fontWeight = if (r.soort == "todo" || r.soort == "eten") FontWeight.Normal else FontWeight.Medium), maxLines = 1)
+            val onder = listOfNotNull(if (boven) null else r.onder, if (r.let) (if (r.soort == "todo") "te laat" else "let op") else null).joinToString(" · ")
             if (onder.isNotEmpty()) Text(onder, style = TextStyle(color = if (r.let) ROOD else ZACHT, fontSize = 12.sp), maxLines = 1)
-        }
-        if (r.soort == "taak" && r.tijd != null) {
-            Spacer(GlanceModifier.width(6.dp))
-            Text(r.tijd, style = TextStyle(color = ZACHT, fontSize = 13.sp), modifier = GlanceModifier.padding(end = 8.dp))
         }
     }
 }

@@ -25,7 +25,8 @@ private fun tijd(t: String?) = t?.take(5)
 private fun JSONArray.lijst() = (0 until length()).map { getJSONObject(it) }
 
 object Gegevens {
-    private val TAKEN = linkedMapOf("oppas" to "Oppas", "brengen" to "Brengen school", "overblijf" to "Overblijf", "halen" to "Halen school")
+    private val ZINNEN = linkedMapOf("brengen" to "brengt naar school", "overblijf" to "doet de overblijf", "halen" to "haalt uit school")
+    private val STANDAARD = mapOf("brengen" to "08:00", "overblijf" to "12:00", "halen" to "15:00")
     private val DAGDEEL = mapOf("hele" to "hele dag", "ochtend" to "ochtend", "middag" to "middag")
 
     /** Haalt vandaag en morgen op en bewaart ze voor de widget. */
@@ -53,38 +54,48 @@ object Gegevens {
                 .put("soort", r.soort).put("tijd", r.tijd).put("weg", r.weg).put("kleur", r.kleur).put("afk", r.afk)
                 .put("tekst", r.tekst).put("onder", r.onder).put("let", r.let).put("cat", r.cat))
             val dag = ov.filter { it.s("datum") == ds }
-            dag.firstOrNull { it.s("taak") == "vrij" }?.let { voeg(Rij("vrij", null, false, null, null, "${it.s("tekst") ?: "Vrij"}, geen school", null, false, null)) }
+            val boven = mutableListOf<Rij>()
+            val lijn = mutableListOf<Pair<String, Rij>>()
+            val onder = mutableListOf<Rij>()
+            dag.firstOrNull { it.s("taak") == "vrij" }?.let { boven += Rij("vrij", null, false, "#B07800", null, "${it.s("tekst") ?: "Vrij"}, geen school", null, false, null) }
             dag.filter { it.s("taak") == "werk" }.forEach {
                 val (k, a) = rondje(it.s("wie_id"))
-                voeg(Rij("werk", null, false, k, a, "${naam(it.s("wie_id")) ?: "Iemand"} werkt", DAGDEEL[it.s("tekst")], false, null))
+                boven += Rij("werk", null, false, k, a, "${naam(it.s("wie_id")) ?: "Iemand"} werkt", DAGDEEL[it.s("tekst")], false, null)
             }
-            for ((taak, label) in TAKEN) {
+            dag.firstOrNull { it.s("taak") == "oppas" && !it.optBoolean("vervalt") }?.let {
+                val (k, a) = rondje(it.s("wie_id"))
+                boven += Rij("werk", null, false, k, a, "${naam(it.s("wie_id")) ?: "Oppas"} past op", null, it.optBoolean("waarschuwing"), null)
+            }
+            for ((taak, zin) in ZINNEN) {
                 val r = dag.firstOrNull { it.s("taak") == taak } ?: continue
                 if (r.optBoolean("vervalt")) continue
                 val (k, a) = rondje(r.s("wie_id"))
-                voeg(Rij("taak", tijd(r.s("tijd")), false, k, a, label, naam(r.s("wie_id")), r.optBoolean("waarschuwing"), null))
-            }
-            dag.firstOrNull { it.s("taak") == "eten" }?.let {
-                if (!it.optBoolean("vervalt") && it.s("tekst") != null) voeg(Rij("eten", null, false, null, null, it.s("tekst")!!, null, false, null))
+                val t = tijd(r.s("tijd"))
+                lijn += (t ?: STANDAARD[taak]!!) to Rij("taak", t, false, k, a, "${naam(r.s("wie_id")) ?: "Iemand"} $zin", null, r.optBoolean("waarschuwing"), null)
             }
             ag.filter { it.s("datum") == ds && !it.optBoolean("gaat_niet_door") }
                 .filter { val k = it.optJSONArray("keuzes"); k == null || k.length() == 0 || it.s("keuze") != null }
-                .sortedBy { it.s("vertrek") ?: it.s("begin_tijd") ?: "" }
                 .forEach { a ->
-                    val onder = listOfNotNull(
+                    val onderTekst = listOfNotNull(
                         a.s("plek") ?: if (a.optBoolean("plek_wisselt")) "plek nog invullen" else null,
                         naam(a.s("brengt_id"))?.let { "$it brengt" },
                         naam(a.s("haalt_id"))?.let { "$it haalt" }
                     ).joinToString(" · ").ifBlank { null }
                     val titel = a.s("titel").orEmpty() + (a.s("keuze")?.let { ": $it" } ?: "")
-                    val weg = a.s("vertrek") != null
-                    voeg(Rij("afs", tijd(a.s("vertrek") ?: a.s("begin_tijd")), weg, null, null, titel, onder,
-                        a.optBoolean("waarschuwing_brengen") || a.optBoolean("waarschuwing_halen"), a.s("categorie")))
+                    val t = tijd(a.s("vertrek") ?: a.s("begin_tijd"))
+                    val wie = a.s("brengt_id") ?: a.optJSONArray("personen")?.optString(0)
+                    val kleur = if (a.s("categorie") == "medisch") "#C4453B" else rondje(wie).first
+                    lijn += (t ?: "00:00") to Rij("afs", t, a.s("vertrek") != null, kleur, null, titel, onderTekst,
+                        a.optBoolean("waarschuwing_brengen") || a.optBoolean("waarschuwing_halen"), a.s("categorie"))
                 }
+            dag.firstOrNull { it.s("taak") == "eten" }?.let {
+                if (!it.optBoolean("vervalt") && it.s("tekst") != null) onder += Rij("eten", null, false, null, null, "Vanavond: ${it.s("tekst")}", null, false, null)
+            }
             todos.filter { val td = it.s("datum"); td == ds || (d == van && td != null && td < ds) }.forEach {
                 val laat = (it.s("datum") ?: ds) < ds
-                voeg(Rij("todo", null, false, null, null, it.s("tekst").orEmpty(), naam(it.s("wie_id")), laat, null))
+                onder += Rij("todo", null, false, null, null, it.s("tekst").orEmpty(), naam(it.s("wie_id")), laat, null)
             }
+            (boven + lijn.sortedBy { it.first }.map { it.second } + onder).forEach(::voeg)
             dagen.put(ds, rijen)
         }
         context.getSharedPreferences("gegevens", Context.MODE_PRIVATE).edit()
