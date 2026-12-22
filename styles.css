@@ -5,13 +5,20 @@
   --schaduw: 0 1px 2px rgb(60 40 20 / .06), 0 4px 14px rgb(60 40 20 / .05); --lijn: #e6dfd5;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-thema="licht"]) {
     color-scheme: dark;
     --achter: #1b1815; --kaart: #26221e; --rand: #3a342e; --tekst: #f1ebe4; --zacht: #b2a698;
     --balk: #1b1815; --opbalk: #f1ebe4; --accent: #7fc4c9; --opaccent: #10292b; --tint: #332d27; --let: #4a3b12; --fout: #ff9d8c;
     --schaduw: 0 1px 2px rgb(0 0 0 / .3); --lijn: #3a342e;
   }
 }
+:root[data-thema="donker"] {
+    color-scheme: dark;
+    --achter: #1b1815; --kaart: #26221e; --rand: #3a342e; --tekst: #f1ebe4; --zacht: #b2a698;
+    --balk: #1b1815; --opbalk: #f1ebe4; --accent: #7fc4c9; --opaccent: #10292b; --tint: #332d27; --let: #4a3b12; --fout: #ff9d8c;
+    --schaduw: 0 1px 2px rgb(0 0 0 / .3); --lijn: #3a342e;
+}
+:root[data-thema="licht"] { color-scheme: light; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--achter); color: var(--tekst); font: 16px/1.45 system-ui, Roboto, "Segoe UI", sans-serif; }
@@ -279,3 +286,7 @@ main > h2, .sec { margin: 18px 6px 8px; font-size: .78rem; font-weight: 700; let
 .blader, .naarvandaag { box-shadow: var(--schaduw); border-color: transparent; }
 .tabs { border-top-color: var(--rand); }
 .tabs a[aria-current] { color: var(--tekst); }
+
+.themakeuze { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.themakeuze button { min-height: 48px; font: inherit; font-weight: 600; color: var(--tekst); background: var(--achter); border: 1px solid var(--rand); border-radius: 12px; cursor: pointer; }
+.themakeuze button[aria-pressed="true"] { color: var(--opaccent); background: var(--accent); border-color: var(--accent); }

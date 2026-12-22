@@ -545,6 +545,8 @@ async function instellingenScherm() {
       ${personen.map((p) => `<button class="persoon" data-persoon="${p.id}">${rondje(p.id)}<span><b>${esc(p.naam)}</b><small>${SOORTEN[p.soort]}${p.actief ? '' : ', verborgen'}${p.user_id ? ', heeft een account' : ''}</small></span></button>`).join('')}
       <button class="knop licht breed" data-persoon="">Persoon toevoegen</button>
     </section>
+    <section class="kaart vol"><h2>Weergave</h2><p class="klein">Automatisch volgt de instelling van je telefoon.</p>
+      <div class="themakeuze" role="group" aria-label="Weergave">${[['', 'Automatisch'], ['licht', 'Licht'], ['donker', 'Donker']].map(([k, l]) => `<button type="button" data-thema="${k}" aria-pressed="${(lees('thema') || '') === k}">${l}</button>`).join('')}</div></section>
     <section class="kaart vol"><h2>Keukenscherm</h2><p class="klein">Groot overzicht van vandaag, morgen en de dagen erna, voor een tablet of scherm in de keuken. Werkt zichzelf bij.</p>
       <a class="knop licht breed" href="#/keuken">Keukenscherm openen</a></section>
     <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
@@ -972,7 +974,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
+  const el = e.target.closest('button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
   if (!el) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
@@ -997,6 +999,13 @@ document.addEventListener('click', async (e) => {
       if (!confirm('Deze afspraak stoppen vanaf ' + dagNaam(el.dataset.vanaf) + '? Eerdere keren blijven staan.')) return;
       await api.wijzig('gp_afspraken', 'id=eq.' + el.closest('form').dataset.id, { herhaal_tot: plus(el.dataset.vanaf, -1) });
       vel.close(); meld('Gestopt'); return route();
+    }
+    if ('thema' in el.dataset && el.matches('button')) {
+      const k = el.dataset.thema || null;
+      bewaar('thema', k);
+      window.zetThema(k);
+      el.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+      return;
     }
     if (el.dataset.dicteer) return dicteer(el, document.getElementById(el.dataset.dicteer));
     if (el.dataset.doe === 'wakker') {
