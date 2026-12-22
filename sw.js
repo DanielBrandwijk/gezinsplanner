@@ -1,5 +1,5 @@
 // Zorgt dat de app installeerbaar is en ook zonder internet opent.
-const CACHE = 'gezinsplanner-v17';
+const CACHE = 'gezinsplanner-v18';
 const BESTANDEN = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
   './js/app.js', './js/api.js', './js/hulp.js', './js/lezen.js', './js/thema.js',

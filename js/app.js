@@ -1419,29 +1419,31 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('hashchange', route);
 
 /* ---------- Vegen naar een andere dag of week ---------- */
+// Pointer-events: met touch-action pan-y (styles.css) houdt de browser horizontaal vegen niet voor zichzelf.
 let veeg = null;
-scherm.addEventListener('touchstart', (e) => {
-  veeg = null;
-  if (e.touches.length !== 1 || vel.open || !['', 'dag', 'week'].includes(scherm.dataset.pagina) || e.target.closest('input,select,textarea')) return;
-  const t = e.touches[0];
-  veeg = { x: t.clientX, y: t.clientY, tijd: Date.now() };
-}, { passive: true });
-scherm.addEventListener('touchend', (e) => {
+const magVegen = () => !vel.open && ['', 'dag', 'week'].includes(scherm.dataset.pagina);
+function veegStart(x, y, doel) {
+  veeg = magVegen() && !doel.closest('input,select,textarea') ? { x, y, lx: x, ly: y, tijd: Date.now() } : null;
+}
+function veegEinde() {
   if (!veeg) return;
-  const t = e.changedTouches[0];
-  const dx = t.clientX - veeg.x;
-  const dy = t.clientY - veeg.y;
-  const snel = Date.now() - veeg.tijd < 800;
+  const dx = veeg.lx - veeg.x;
+  const dy = veeg.ly - veeg.y;
+  const duur = Date.now() - veeg.tijd;
   veeg = null;
-  if (!snel || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  if (duur > 1200 || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
   const stap = dx < 0 ? 1 : -1; // naar links vegen = verder in de tijd
   const [pagina, d] = location.hash.replace(/^#\/?/, '').split('/');
   const basis = isDatum(d) ? d : vandaag();
   scherm.dataset.veeg = stap > 0 ? 'links' : 'rechts';
   setTimeout(() => { delete scherm.dataset.veeg; }, 400);
   location.hash = pagina === 'week' ? `#/week/${plus(maandagVan(basis), 7 * stap)}` : `#/dag/${plus(basis, stap)}`;
-}, { passive: true });
-scherm.addEventListener('touchcancel', () => { veeg = null; }, { passive: true });
+}
+document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && e.isPrimary && scherm.contains(e.target)) veegStart(e.clientX, e.clientY, e.target); }, { passive: true });
+document.addEventListener('pointermove', (e) => { if (veeg && e.isPrimary) { veeg.lx = e.clientX; veeg.ly = e.clientY; } }, { passive: true });
+document.addEventListener('pointerup', (e) => { if (veeg && e.isPrimary) { veeg.lx = e.clientX; veeg.ly = e.clientY; veegEinde(); } }, { passive: true });
+// Afgebroken omdat de pagina ging schuiven: dan telt de beweging tot dat moment.
+document.addEventListener('pointercancel', () => veegEinde(), { passive: true });
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installeer = e; });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* zonder werkt de app ook */ });
 

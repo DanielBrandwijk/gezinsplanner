@@ -321,6 +321,7 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .linkknop { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: pointer; }
 
 /* Vegen naar een andere dag of week */
+#scherm { touch-action: pan-y pinch-zoom; }
 #scherm[data-veeg="links"] { animation: veegLinks .25s ease-out; }
 #scherm[data-veeg="rechts"] { animation: veegRechts .25s ease-out; }
 @keyframes veegLinks { from { transform: translateX(36px); opacity: .4; } to { transform: none; opacity: 1; } }
