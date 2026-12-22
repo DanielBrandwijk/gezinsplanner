@@ -76,14 +76,18 @@ object Gegevens {
             ag.filter { it.s("datum") == ds && !it.optBoolean("gaat_niet_door") }
                 .filter { val k = it.optJSONArray("keuzes"); k == null || k.length() == 0 || it.s("keuze") != null }
                 .forEach { a ->
+                    val nr = a.optInt("dag_nr", 1)
+                    val n = a.optInt("dagen", 1)
+                    val laatste = n > 1 && nr == n && a.s("eind_tijd") != null
                     val onderTekst = listOfNotNull(
+                        if (laatste) "tot ${tijd(a.s("eind_tijd"))}" else null,
                         a.s("plek") ?: if (a.optBoolean("plek_wisselt")) "plek nog invullen" else null,
                         naam(a.s("brengt_id"))?.let { "$it brengt" },
                         naam(a.s("haalt_id"))?.let { "$it haalt" }
                     ).joinToString(" · ").ifBlank { null }
-                    val titel = a.s("titel").orEmpty() + (a.s("keuze")?.let { ": $it" } ?: "")
-                    val t = tijd(a.s("vertrek") ?: a.s("begin_tijd"))
-                    val wie = a.s("brengt_id") ?: a.optJSONArray("personen")?.optString(0)
+                    val titel = a.s("titel").orEmpty() + (a.s("keuze")?.let { ": $it" } ?: "") + (if (n > 1) " (dag $nr/$n)" else "")
+                    val t = if (laatste) tijd(a.s("eind_tijd")) else tijd(a.s("vertrek") ?: a.s("begin_tijd"))
+                    val wie = a.s("brengt_id") ?: a.s("haalt_id") ?: a.optJSONArray("personen")?.optString(0)
                     val kleur = if (a.s("categorie") == "medisch") "#C4453B" else rondje(wie).first
                     lijn += (t ?: "00:00") to Rij("afs", t, a.s("vertrek") != null, kleur, null, titel, onderTekst,
                         a.optBoolean("waarschuwing_brengen") || a.optBoolean("waarschuwing_halen"), a.s("categorie"))

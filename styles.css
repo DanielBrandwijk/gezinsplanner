@@ -290,3 +290,4 @@ main > h2, .sec { margin: 18px 6px 8px; font-size: .78rem; font-weight: 700; let
 .themakeuze { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .themakeuze button { min-height: 48px; font: inherit; font-weight: 600; color: var(--tekst); background: var(--achter); border: 1px solid var(--rand); border-radius: 12px; cursor: pointer; }
 .themakeuze button[aria-pressed="true"] { color: var(--opaccent); background: var(--accent); border-color: var(--accent); }
+form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }

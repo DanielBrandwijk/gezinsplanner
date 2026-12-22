@@ -271,6 +271,9 @@ async function dagScherm([d]) {
   scherm.dataset.todo = JSON.stringify(mijnTodos);
 }
 
+// Meerdaags: 'dag 2 van 3'. Leeg bij een gewone afspraak.
+const dagVan = (a) => (a.dagen > 1 ? ` (dag ${a.dag_nr}/${a.dagen})` : '');
+const meerdaagsRegel = (a) => (a.dagen > 1 ? `Dag ${a.dag_nr} van ${a.dagen} · t/m ${esc(kortNaam(a.laatste_dag))}` : '');
 const kleurVan = (id) => (pers(id) || {}).kleur || '#8a7f74';
 
 function taakLabel(r, werker) {
@@ -303,11 +306,13 @@ function tijdlijn(per, afs, werker) {
     });
   }
   for (const a of afs) {
-    const hele = !a.begin_tijd && !a.vertrek;
-    const kleur = a.categorie === 'medisch' ? '#c4453b' : kleurVan(a.brengt_id || a.personen[0]);
+    const laatsteDag = a.dagen > 1 && a.dag_nr === a.dagen && a.eind_tijd;
+    const hele = !a.begin_tijd && !a.vertrek && !laatsteDag;
+    const kleur = a.categorie === 'medisch' ? '#c4453b' : kleurVan(a.brengt_id || a.haalt_id || a.personen[0]);
+    const label = laatsteDag ? '<small>tot</small>' + tijd(a.eind_tijd) : hele ? (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>') : tijd(a.vertrek || a.begin_tijd);
     items.push({
-      sort: hele ? '00:00' : tijd(a.vertrek || a.begin_tijd),
-      html: punt({ tijd: hele ? (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>') : tijd(a.vertrek || a.begin_tijd), weg: !!a.vertrek, kleur,
+      sort: laatsteDag ? tijd(a.eind_tijd) : hele ? '00:00' : tijd(a.vertrek || a.begin_tijd),
+      html: punt({ tijd: label, weg: !!a.vertrek, kleur,
         klasse: [a.categorie !== 'gewoon' ? a.categorie : '', a.gaat_niet_door ? 'uit' : ''].filter(Boolean).join(' '),
         inhoud: afspraakKaart(a) })
     });
@@ -364,7 +369,8 @@ function afspraakKaart(a) {
   const plek = a.plek ? esc(a.plek) + (a.plek_anders ? ' <span class="let">deze keer</span>' : '') : (a.plek_wisselt ? '<span class="let let-fout">plek nog invullen</span>' : '');
   const vv = [vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].filter(Boolean);
   const regels = [
-    [a.vertrek && a.begin_tijd ? 'begint ' + tijd(a.begin_tijd) + (a.eind_tijd ? ', tot ' + tijd(a.eind_tijd) : '') : a.eind_tijd ? 'tot ' + tijd(a.eind_tijd) : '', plek].filter(Boolean).join(' · '),
+    meerdaagsRegel(a),
+    [a.vertrek && a.begin_tijd ? 'begint ' + tijd(a.begin_tijd) + (a.eind_tijd && !(a.dagen > 1) ? ', tot ' + tijd(a.eind_tijd) : '') : a.eind_tijd && !(a.dagen > 1) ? 'tot ' + tijd(a.eind_tijd) : '', plek].filter(Boolean).join(' · '),
     a.personen.length ? wieGaan(a.personen) : '',
     vv.length ? `<span class="vervoer">${vv.join('')}</span>` : '',
     [a.notitie ? esc(a.notitie.length > 90 ? a.notitie.slice(0, 90) + '…' : a.notitie) : '', a.bijlagen ? `📎 ${a.bijlagen}` : '', a.link ? '🔗 bericht' : ''].filter(Boolean).join(' · ')
@@ -403,7 +409,7 @@ function keukenDag(d, titel, rijen, afs, todos) {
   afs.filter((a) => a.datum === d && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => {
     const vv = [a.brengt_id ? `${rondje(a.brengt_id, 'klein')} brengt` : '', a.haalt_id ? `${rondje(a.haalt_id, 'klein')} haalt` : ''].filter(Boolean).join(' ');
     const sub = [a.plek || (a.plek_wisselt ? 'plek nog invullen' : ''), vv].filter(Boolean).join(' · ');
-    regels.push(`<div class="kk-rij kk-afs${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}"><span class="kk-tijd">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>'))}</span><span>${catTeken(a.categorie)}${esc(a.titel)}${a.keuze ? ': ' + esc(a.keuze) : ''}${sub ? `<small>${sub}</small>` : ''}</span></div>`);
+    regels.push(`<div class="kk-rij kk-afs${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}"><span class="kk-tijd">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>'))}</span><span>${catTeken(a.categorie)}${esc(a.titel)}${a.keuze ? ': ' + esc(a.keuze) : ''}${dagVan(a)}${sub ? `<small>${sub}</small>` : ''}</span></div>`);
   });
   todos.filter((t) => t.datum === d || (titel === 'Vandaag' && t.datum < d)).forEach((t) => regels.push(`<div class="kk-rij"><span class="kk-vak" aria-hidden="true"></span><span>${esc(t.tekst)}${t.wie_id ? `<small>${esc(naam(t.wie_id))}</small>` : ''}</span></div>`));
   const inhoud = regels.filter(Boolean).join('') || '<p class="kk-leeg">Niets bijzonders</p>';
@@ -417,7 +423,7 @@ function keukenMini(d, rijen, afs) {
   const vrij = vind('vrij');
   if (vrij) regels.push(`☀ ${esc(vrij.tekst)}`);
   r.filter((x) => x.taak === 'werk').forEach((w) => regels.push(`${esc(naam(w.wie_id))} werkt`));
-  afs.filter((a) => a.datum === d && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => regels.push(`${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}`));
+  afs.filter((a) => a.datum === d && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => regels.push(`${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${dagVan(a)}`));
   const eten = vind('eten');
   if (eten && !eten.vervalt && eten.tekst) regels.push(`🍲 ${esc(eten.tekst)}`);
   return `<a class="kk-mini" href="#/dag/${d}"><b>${esc(kortNaam(d))}</b>${regels.map((x) => `<span>${x}</span>`).join('') || '<span class="kk-leeg">Rustig</span>'}</a>`;
@@ -486,7 +492,7 @@ async function weekScherm([d]) {
     if (op && !op.vervalt) notities.push(`${esc(naam(op.wie_id))} passen op`);
     const eten = vind('eten');
     if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
-    afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
+    afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${dagVan(a)}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
     if (r.some((x) => x.waarschuwing) || afs.some((a) => a.datum === dag && (a.waarschuwing_brengen || a.waarschuwing_halen))) notities.push('<span class="let let-fout">let op</span>');
     dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || `<small>${vrij ? 'Geen school' : 'Geen vaste taken'}</small>`}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
   }
@@ -664,7 +670,9 @@ async function afspraakVel(id, d, start = {}) {
       ${sv ? '' : `<label class="veld">Wat?<input name="titel" required maxlength="80" value="${esc(a.titel)}" placeholder="${a.categorie === 'medisch' ? 'Bijvoorbeeld tandarts' : a.categorie === 'belangrijk' ? 'Bijvoorbeeld verjaardag oma' : a.categorie === 'visite' ? 'Bijvoorbeeld visite van de buren' : 'Wat is het?'}" autocomplete="off"></label>`}
       <div class="naast"><label class="veld">${a.herhaling === 'geen' ? 'Datum' : 'Eerste keer'}<input name="datum" type="date" required value="${a.datum}"></label>
         <label class="veld">Herhalen<select name="herhaling">${Object.entries(HERHALING).map(([k, l]) => `<option value="${k}" ${a.herhaling === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-      <label class="veld vink"><input type="checkbox" name="heledag" ${heleDag ? 'checked' : ''}>Hele dag (geen tijd)</label>
+      <label class="veld vink"><input type="checkbox" name="meerdaags" ${(a.dagen || 1) > 1 ? 'checked' : ''}>Meerdere dagen, bijvoorbeeld logeren</label>
+      <label class="veld totdatum">Tot en met<input name="tot_datum" type="date" value="${(a.dagen || 1) > 1 ? plus(a.datum, a.dagen - 1) : ''}"><small>De begintijd hoort bij de eerste dag, de eindtijd bij de laatste.</small></label>
+      <label class="veld vink"><input type="checkbox" name="heledag" ${heleDag ? 'checked' : ''}>Geen tijd (hele dag)</label>
       <div class="naast drie tijden"><label class="veld">Begin<input name="begin_tijd" type="time" value="${tijd(a.begin_tijd)}"></label>
         <label class="veld">Eind<input name="eind_tijd" type="time" value="${tijd(a.eind_tijd)}"></label>
         <label class="veld alleen-gaat">Weg om<input name="vertrek" type="time" value="${tijd(a.vertrek)}"></label></div>
@@ -789,6 +797,15 @@ async function bewaarAfspraak(f) {
     link: leeg('link'),
     keuzes: (() => { const k = String(fd.get('keuzes') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8); return k.length ? k : null; })()
   };
+  velden.dagen = 1;
+  if (fd.get('meerdaags') === 'on') {
+    const tot = fd.get('tot_datum');
+    if (!isDatum(tot)) throw new Error('Vul in tot en met welke dag het duurt.');
+    const n = Math.round((new Date(tot + 'T12:00') - new Date(velden.datum + 'T12:00')) / 864e5) + 1;
+    if (n < 1) throw new Error('De laatste dag ligt voor de eerste dag.');
+    if (n > 60) throw new Error('Een afspraak kan hoogstens 60 dagen duren.');
+    velden.dagen = n;
+  }
   if (fd.get('heledag') === 'on') { velden.begin_tijd = null; velden.eind_tijd = null; velden.vertrek = null; }
   const sv = f.dataset.sv;
   if (sv) {
@@ -805,7 +822,7 @@ async function bewaarAfspraak(f) {
   if (velden.link && !/^https?:\/\//i.test(velden.link)) throw new Error('Een link begint met https://');
   if (!isDatum(velden.datum)) throw new Error('Vul een datum in.');
   if (velden.herhaal_tot && velden.herhaal_tot < velden.datum) throw new Error('De laatste keer ligt voor de eerste keer.');
-  if (velden.begin_tijd && velden.eind_tijd && velden.eind_tijd < velden.begin_tijd) throw new Error('De eindtijd ligt voor de begintijd.');
+  if (velden.dagen === 1 && velden.begin_tijd && velden.eind_tijd && velden.eind_tijd < velden.begin_tijd) throw new Error('De eindtijd ligt voor de begintijd.');
   let id = f.dataset.id;
   if (id) await api.wijzig('gp_afspraken', 'id=eq.' + id, velden);
   else id = (await api.voegToe('gp_afspraken', { ...velden, soort: 'gewoon' })).id;
