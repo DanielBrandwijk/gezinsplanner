@@ -641,6 +641,7 @@ async function instellingenScherm() {
 }
 
 /* ---------- Google Agenda lezen ---------- */
+const isWerkTitel = (t) => /\b(thuis)?werk(en|t|dag)?\b/i.test(t || '');
 const gvBalk = (n) => (n ? `<a class="nieuw gvbalk" href="#/google"><b>📅 ${n} voorstel${n === 1 ? '' : 'len'} uit Google Agenda</b><span>Bekijken ›</span></a>` : '');
 const klokVan = (iso) => new Date(iso).toLocaleString('nl-NL', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -702,10 +703,12 @@ async function googleScherm() {
   const bron = Object.fromEntries(bronnen.map((b) => [b.id, b.naam]));
   const kaart = (g) => {
     const werk = g.soort === 'werk';
+    const werkWie = !werk && isWerkTitel(g.titel);
     const wanneer = g.begin_tijd ? tijd(g.begin_tijd) + (g.eind_tijd ? '–' + tijd(g.eind_tijd) : '') : g.dagen > 1 ? `${g.dagen} dagen, t/m ${kortNaam(plus(g.datum, g.dagen - 1))}` : 'Hele dag';
     const bij = [bron[g.bron_id], !werk && g.wie_id ? naam(g.wie_id) : '', werk ? g.titel : ''].filter(Boolean).map(esc).join(' · ');
     return `<div class="kaart gv" style="--k:${kleurVan(g.wie_id)}">
       <b>${werk ? `${esc(naam(g.wie_id))} werkt (${(DAGDEEL[g.dagdeel] || 'hele dag').toLowerCase()})` : esc(g.titel)}</b>
+      ${werkWie ? '<small>Werkdag? Bij Overnemen kies je wie er werkt.</small>' : ''}
       <small>${esc(groot(dagNaam(g.datum)))} · ${esc(wanneer)}${g.plek ? ' · ' + esc(g.plek) : ''}</small>
       ${bij ? `<small>${bij}</small>` : ''}
       ${g.status === 'gewijzigd' ? '<span class="let">Gewijzigd in Google Agenda</span>' : ''}
@@ -747,7 +750,10 @@ async function gvActie(doe, id) {
     if (ok) { await zet([g.id], 'overgenomen'); meld('Bijgewerkt'); return route(); }
   }
   // Overnemen (of bijwerken van een afspraak die er niet meer is): eerst nakijken in het gewone venster.
-  if (g.soort === 'werk') return werkVel(g.datum, g.wie_id, { dagdeel: g.dagdeel, gv: g.id });
+  if (g.soort === 'werk' || isWerkTitel(g.titel)) {
+    const ouder = (pers(g.wie_id) || {}).soort === 'ouder' ? g.wie_id : '';
+    return werkVel(g.datum, ouder, { dagdeel: g.dagdeel || 'hele', gv: g.id });
+  }
   return afspraakVel(null, g.datum, { titel: g.titel, datum: g.datum, dagen: g.dagen, begin_tijd: g.begin_tijd ? tijd(g.begin_tijd) : '', eind_tijd: g.eind_tijd ? tijd(g.eind_tijd) : '', plek: g.plek || '', personen: g.wie_id ? [g.wie_id] : [], gv: g.id });
 }
 
