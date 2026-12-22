@@ -97,6 +97,10 @@ export async function bewaarRij(tabel, rij, sleutel) {
   const Prefer = 'return=representation,resolution=merge-duplicates';
   return (await vraag(`/rest/v1/${tabel}?on_conflict=${sleutel}`, { method: 'POST', body: rij, headers: { Prefer }, token: await geldigToken() }))[0];
 }
+// Serverfuncties, bijvoorbeeld: functie('gezin-lees')
+export async function functie(naam, body = {}) {
+  return vraag('/functions/v1/' + naam, { method: 'POST', body, token: await geldigToken() });
+}
 // Databasefuncties, bijvoorbeeld: rpc('gp_overzicht', { van, tot })
 export async function rpc(naam, args) {
   return vraag('/rest/v1/rpc/' + naam, { method: 'POST', body: args, token: await geldigToken() });
