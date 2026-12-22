@@ -133,3 +133,15 @@ legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .werk.vrij { cursor: default; background: var(--let); border-color: var(--rand); }
 .naast { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .naast input { min-width: 0; }
+.tijdvak { display: grid; justify-items: center; width: 44px; flex: none; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--accent); }
+.tijdvak small { font-size: .72rem; font-weight: 400; }
+.vervoer { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; }
+.vv { display: inline-flex; align-items: center; gap: 4px; }
+.vv .p { width: 22px; height: 22px; font-size: .68rem; }
+.vink { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.vink input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+.keuzes input[type="checkbox"]:checked + span { background: var(--tint); border: 2px solid var(--accent); font-weight: 700; }
+.naast.drie { grid-template-columns: 1fr 1fr 1fr; }
+.veld select { appearance: auto; }
+form:has(select[name="herhaling"] option[value="geen"]:checked) .herhaalt { display: none; }
+main > h2 { margin: 4px 0 8px; font-size: 1rem; }
