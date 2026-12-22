@@ -1,5 +1,6 @@
 // Gezinsplanner: schermen en navigatie.
 import * as api from './api.js';
+import { leesAfspraak } from './lezen.js';
 import { verklein, kanDicteren, dicteer, stopDicteren, esc, meld, lees, bewaar, vandaag, isDatum, plus, weekdag, maandagVan, WEEKDAGEN, dagNaam, kortNaam, maandKort, weeknr, tijd, groot } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -166,14 +167,55 @@ async function toonBijlagen(afspraakId, magWissen) {
   try {
     const lijst = await api.haal('gp_bijlagen', `select=id,pad&afspraak_id=eq.${afspraakId}&order=gemaakt_op.asc`);
     if (!lijst.length) { vak.innerHTML = ''; return; }
+    const uit = vak.closest('details');
+    if (uit) uit.open = true;
     const adressen = Object.fromEntries((await api.bijlageAdressen(lijst.map((b) => b.pad))).map((x) => [x.pad, x.adres]));
     vak.innerHTML = lijst.map((b) => `<div class="foto"><a href="${esc(adressen[b.pad] || '#')}" target="_blank" rel="noopener"><img src="${esc(adressen[b.pad] || '')}" alt="Bijlage" loading="lazy"></a>${magWissen ? `<button type="button" class="fotoweg" data-doe="bijlageweg" data-bid="${b.id}" data-pad="${esc(b.pad)}" aria-label="Foto verwijderen">×</button>` : ''}</div>`).join('');
   } catch (e) {
     vak.innerHTML = `<p class="klein">Foto's laden lukte niet: ${esc(e.message)}</p>`;
   }
 }
-const CATEGORIE = { gewoon: 'Gewoon', medisch: 'Medisch', belangrijk: 'Belangrijke datum' };
+const CATEGORIE = { gewoon: 'Afspraak', spelen: 'Spelen', medisch: 'Medisch', visite: 'Visite', belangrijk: 'Belangrijke datum' };
+const SOORTTEKEN = { gewoon: '📅', spelen: '🧸', medisch: '✚', visite: '☕', belangrijk: '★' };
 const catTeken = (c) => (c === 'medisch' ? '<span class="cat med" aria-label="Medisch">✚</span>' : c === 'belangrijk' ? '<span class="cat bel" aria-label="Belangrijk">★</span>' : '');
+const soortenVoor = (wie) => {
+  if (wie === 'gezin') return ['gewoon', 'visite', 'belangrijk', 'medisch'];
+  const p = pers(wie);
+  return p && p.soort === 'kind' ? ['spelen', 'gewoon', 'medisch', 'belangrijk'] : ['gewoon', 'medisch', 'visite', 'belangrijk'];
+};
+const gezinsleden = () => personen.filter((p) => p.actief && (p.soort === 'ouder' || p.soort === 'kind'));
+
+// Stap 1 van een nieuwe afspraak: voor wie? Of een voorstel uit geplakte tekst.
+function nieuwVel(d) {
+  openVel(`<div class="stappen">
+      <h2 id="velKop">Nieuwe afspraak</h2>
+      <p class="stapvraag">Voor wie is het?</p>
+      <div class="kiesgrid">${gezinsleden().map((p) => `<button type="button" class="kiesgroot" data-stapwie="${p.id}" data-datum="${d}">${rondje(p.id)}<span>${esc(p.naam)}</span></button>`).join('')}
+        <button type="button" class="kiesgroot" data-stapwie="gezin" data-datum="${d}"><span class="p eten" aria-hidden="true">👪</span><span>Hele gezin</span></button></div>
+      <details class="uitklap"><summary>Voorstel uit een mail of bericht</summary>
+        <div class="veld"><label for="plakTekst">Plak hier de tekst</label>
+          <textarea id="plakTekst" rows="6" maxlength="4000" placeholder="Bijvoorbeeld de mail van de tandarts"></textarea>
+          <small>Datum, tijd, plek en soort worden eruit gehaald. Je kunt alles daarna nakijken. Tip: kies in een mail of bericht 'Delen' en dan Gezinsplanner.</small></div>
+        <button type="button" class="knop breed" data-doe="plakvoorstel" data-datum="${d}">Voorstel maken</button></details>
+      <div class="knoppen"><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </div>`);
+}
+
+// Stap 2: wat voor afspraak? Bij een kind staat spelen bovenaan.
+function soortVel(d, wie) {
+  const wieNaam = wie === 'gezin' ? 'Hele gezin' : naam(wie);
+  openVel(`<div class="stappen">
+      <h2 id="velKop">Nieuwe afspraak</h2>
+      <p class="stapvraag">${wie === 'gezin' ? '' : rondje(wie, 'klein')}${esc(wieNaam)}: wat voor afspraak?</p>
+      <div class="kiesgrid">${soortenVoor(wie).map((k) => `<button type="button" class="kiesgroot soort-${k}" data-stapsoort="${k}" data-wie="${wie}" data-datum="${d}"><span class="p eten" aria-hidden="true">${SOORTTEKEN[k]}</span><span>${CATEGORIE[k]}</span></button>`).join('')}</div>
+      <div class="knoppen"><button type="button" class="knop licht" data-nieuw="" data-datum="${d}">Terug</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </div>`);
+}
+
+// Wie haalt die dag uit school? Die brengt meestal ook naar het spelen.
+async function haaltUitSchool(d) {
+  try { const { rijen } = await overzicht(d, d); const h = rijen.find((r) => r.taak === 'halen' && !r.vervalt); return h ? h.wie_id : null; } catch (e) { return null; }
+}
 function details(a) {
   const delen = [];
   if (a.notitie) delen.push(`<p class="notitieblok">${esc(a.notitie)}</p>`);
@@ -280,7 +322,7 @@ function afspraakRegel(a) {
   ].filter(Boolean);
   const doel = a.herhaling === 'geen' ? `data-afspraak="${a.afspraak_id}"` : `data-keer="${a.afspraak_id}"`;
   return `<button class="taak${a.gaat_niet_door ? ' uit' : ''}${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}" ${doel}>
-      <span class="tijdvak">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : ''))}</span>
+      <span class="tijdvak">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : '<small>hele</small>dag'))}</span>
       <span><b>${catTeken(a.categorie)}${esc(a.titel)}</b>${a.gaat_niet_door ? '<small><span class="let">gaat deze keer niet door</span></small>' : ''}${regels.map((r) => `<small>${r}</small>`).join('')}</span>
     </button>`;
 }
@@ -313,7 +355,7 @@ function keukenDag(d, titel, rijen, afs, todos) {
   afs.filter((a) => a.datum === d && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => {
     const vv = [a.brengt_id ? `${rondje(a.brengt_id, 'klein')} brengt` : '', a.haalt_id ? `${rondje(a.haalt_id, 'klein')} haalt` : ''].filter(Boolean).join(' ');
     const sub = [a.plek || (a.plek_wisselt ? 'plek nog invullen' : ''), vv].filter(Boolean).join(' · ');
-    regels.push(`<div class="kk-rij kk-afs${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}"><span class="kk-tijd">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || '★')}</span><span>${catTeken(a.categorie)}${esc(a.titel)}${a.keuze ? ': ' + esc(a.keuze) : ''}${sub ? `<small>${sub}</small>` : ''}</span></div>`);
+    regels.push(`<div class="kk-rij kk-afs${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}"><span class="kk-tijd">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>'))}</span><span>${catTeken(a.categorie)}${esc(a.titel)}${a.keuze ? ': ' + esc(a.keuze) : ''}${sub ? `<small>${sub}</small>` : ''}</span></div>`);
   });
   todos.filter((t) => t.datum === d || (titel === 'Vandaag' && t.datum < d)).forEach((t) => regels.push(`<div class="kk-rij"><span class="kk-vak" aria-hidden="true"></span><span>${esc(t.tekst)}${t.wie_id ? `<small>${esc(naam(t.wie_id))}</small>` : ''}</span></div>`));
   const inhoud = regels.filter(Boolean).join('') || '<p class="kk-leeg">Niets bijzonders</p>';
@@ -540,8 +582,12 @@ async function keerVel(d, a) {
 }
 
 // De afspraak zelf: nieuw of wijzigen. d = de dag waarvandaan je kwam (voor 'stoppen vanaf').
-async function afspraakVel(id, d) {
+async function afspraakVel(id, d, start = {}) {
   let a = { titel: '', categorie: 'gewoon', datum: d || vandaag(), begin_tijd: '', eind_tijd: '', vertrek: '', plek: '', plek_wisselt: false, herhaling: 'geen', herhaal_tot: '', brengt_id: null, haalt_id: null, vakantie_vrij: false, notitie: '', link: '', personen: [] };
+  if (!id) {
+    a = { ...a, ...Object.fromEntries(Object.entries(start).filter(([, v]) => v !== null && v !== undefined)) };
+    if (a.categorie === 'spelen' && !a.brengt_id) a.brengt_id = await haaltUitSchool(a.datum);
+  }
   if (id) {
     const [r] = await api.haal('gp_afspraken', 'select=*,gp_afspraak_personen(persoon_id)&id=eq.' + id);
     if (!r) throw new Error('Deze afspraak bestaat niet meer.');
@@ -549,30 +595,48 @@ async function afspraakVel(id, d) {
   }
   const opties = (huidig) => `<option value="">Niemand</option>${kiesbaar().map((p) => `<option value="${p.id}" ${huidig === p.id ? 'selected' : ''}>${esc(p.naam)}</option>`).join('')}`;
   const kan = id && a.herhaling !== 'geen' && d && d > a.datum;
-  openVel(`<form data-form="afspraak" data-id="${id || ''}">
-      <h2 id="velKop">${id ? 'Afspraak wijzigen' : 'Nieuwe afspraak'}</h2>
-      <fieldset><legend>Soort</legend><div class="keuzes drie">${Object.entries(CATEGORIE).map(([k, l]) => radio('categorie', k, a.categorie === k, (k === 'gewoon' ? '' : catTeken(k)) + l)).join('')}</div></fieldset>
-      <label class="veld">Wat?<input name="titel" required maxlength="80" value="${esc(a.titel)}" placeholder="Bijvoorbeeld tandarts" autocomplete="off"></label>
+  // Nieuw spelen of visite: de titel maken we zelf uit 'met wie' en de richting.
+  const sv = !id && !start.voorstel && (a.categorie === 'spelen' || a.categorie === 'visite') ? a.categorie : '';
+  const kind = sv === 'spelen' ? pers(a.personen[0]) : null;
+  const heleDag = id ? !a.begin_tijd && !a.eind_tijd && !a.vertrek : (a.categorie === 'belangrijk' && !a.begin_tijd);
+  const meerOpen = !!(a.notitie || a.link || (a.keuzes && a.keuzes.length) || start.voorstel);
+  const wieGaanBlok = `<fieldset><legend>Wie gaan er?</legend><div class="keuzes">${personen.filter((p) => p.actief).map((p) => `<label><input type="checkbox" name="personen" value="${p.id}" ${a.personen.includes(p.id) ? 'checked' : ''}><span>${rondje(p.id, 'klein')}${esc(p.naam)}</span></label>`).join('')}</div></fieldset>`;
+  const kopTekst = id ? 'Afspraak wijzigen' : `${SOORTTEKEN[a.categorie] || ''} ${CATEGORIE[a.categorie] || 'Afspraak'}${a.personen.length === 1 ? ': ' + esc(naam(a.personen[0])) : heleGezin(a.personen) ? ': hele gezin' : ''}`;
+  const svBlok = sv ? `<fieldset><legend>${sv === 'spelen' ? 'Waar spelen?' : 'Wie gaat waarheen?'}</legend><div class="keuzes">
+        ${radio('richting', 'gaat', true, sv === 'spelen' ? `${esc(kind ? kind.naam : 'Kind')} gaat ergens spelen` : 'Wij gaan op visite')}
+        ${radio('richting', 'komt', false, sv === 'spelen' ? `Er komt iemand bij ons spelen` : 'Er komt iemand bij ons')}</div></fieldset>
+      <label class="veld">${sv === 'spelen' ? 'Met wie?' : 'Wie?'}<input name="bijwie" maxlength="60" autocomplete="off" placeholder="${sv === 'spelen' ? 'Naam van het vriendje' : 'Bijvoorbeeld opa en oma'}"></label>` : '';
+  openVel(`<form data-form="afspraak" data-id="${id || ''}" data-sv="${sv}" data-kind="${kind ? esc(kind.naam) : ''}">
+      <h2 id="velKop">${kopTekst}</h2>
+      ${start.voorstel ? '<p class="voorstel">Voorstel uit de tekst. Kijk het even na; de hele tekst staat bij de notities.</p>' : ''}
+      ${id || start.voorstel ? `<fieldset><legend>Soort</legend><div class="keuzes">${Object.entries(CATEGORIE).map(([k, l]) => radio('categorie', k, a.categorie === k, SOORTTEKEN[k] + ' ' + l)).join('')}</div></fieldset>` : `<input type="hidden" name="categorie" value="${a.categorie}">`}
+      ${svBlok}
+      ${sv ? '' : `<label class="veld">Wat?<input name="titel" required maxlength="80" value="${esc(a.titel)}" placeholder="${a.categorie === 'medisch' ? 'Bijvoorbeeld tandarts' : a.categorie === 'belangrijk' ? 'Bijvoorbeeld verjaardag oma' : a.categorie === 'visite' ? 'Bijvoorbeeld visite van de buren' : 'Wat is het?'}" autocomplete="off"></label>`}
       <div class="naast"><label class="veld">${a.herhaling === 'geen' ? 'Datum' : 'Eerste keer'}<input name="datum" type="date" required value="${a.datum}"></label>
         <label class="veld">Herhalen<select name="herhaling">${Object.entries(HERHALING).map(([k, l]) => `<option value="${k}" ${a.herhaling === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-      <div class="naast drie"><label class="veld">Begin<input name="begin_tijd" type="time" value="${tijd(a.begin_tijd)}"></label>
+      <label class="veld vink"><input type="checkbox" name="heledag" ${heleDag ? 'checked' : ''}>Hele dag (geen tijd)</label>
+      <div class="naast drie tijden"><label class="veld">Begin<input name="begin_tijd" type="time" value="${tijd(a.begin_tijd)}"></label>
         <label class="veld">Eind<input name="eind_tijd" type="time" value="${tijd(a.eind_tijd)}"></label>
-        <label class="veld">Weg om<input name="vertrek" type="time" value="${tijd(a.vertrek)}"></label></div>
-      <label class="veld">Plek<input name="plek" maxlength="120" value="${esc(a.plek || '')}" autocomplete="off"></label>
-      <label class="veld vink"><input type="checkbox" name="plek_wisselt" ${a.plek_wisselt ? 'checked' : ''}>De plek is elke keer anders</label>
-      <fieldset><legend>Wie gaan er?</legend><div class="keuzes">${personen.filter((p) => p.actief).map((p) => `<label><input type="checkbox" name="personen" value="${p.id}" ${a.personen.includes(p.id) ? 'checked' : ''}><span>${rondje(p.id, 'klein')}${esc(p.naam)}</span></label>`).join('')}</div></fieldset>
-      <div class="naast"><label class="veld">Wie brengt?<select name="brengt_id">${opties(a.brengt_id)}</select></label>
+        <label class="veld alleen-gaat">Weg om<input name="vertrek" type="time" value="${tijd(a.vertrek)}"></label></div>
+      ${sv === 'spelen' ? '' : `<label class="veld alleen-gaat">Plek<input name="plek" maxlength="120" value="${esc(a.plek || '')}" autocomplete="off"></label>`}
+      ${sv ? '' : wieGaanBlok}
+      <div class="naast alleen-gaat"><label class="veld">Wie brengt?<select name="brengt_id">${opties(a.brengt_id)}</select></label>
         <label class="veld">Wie haalt?<select name="haalt_id">${opties(a.haalt_id)}</select></label></div>
       <div class="herhaalt">
         <label class="veld vink"><input type="checkbox" name="vakantie_vrij" ${a.vakantie_vrij ? 'checked' : ''}>Niet in schoolvakanties</label>
         <label class="veld">Laatste keer<input name="herhaal_tot" type="date" value="${a.herhaal_tot || ''}"><small>Leeg: gaat door tot je hem stopt</small></label>
       </div>
+      <details class="uitklap meeropties"${meerOpen ? ' open' : ''}><summary>Meer opties <small>notities, link, foto's${sv ? ', wie gaan er' : ''}</small></summary>
+      ${sv ? wieGaanBlok : ''}
+      ${sv === 'spelen' ? `<label class="veld">Plek<input name="plek" maxlength="120" value="${esc(a.plek || '')}" autocomplete="off"></label>` : ''}
+      <label class="veld vink"><input type="checkbox" name="plek_wisselt" ${a.plek_wisselt ? 'checked' : ''}>De plek is elke keer anders</label>
       ${notitieVeld('afspraakNotitie', a.notitie, 4000, 'Waarvoor is het, wat moet je meenemen of vragen, de uitslag.')}
       <label class="veld">Link naar mail of bericht<input name="link" type="url" maxlength="1000" value="${esc(a.link || '')}" placeholder="https://…" autocomplete="off"><small>Bijvoorbeeld de link van een mail in Gmail. Een screenshot kan ook, hieronder.</small></label>
       <div class="veld"><span>Foto's en screenshots</span>${id ? '<div class="fotos" data-fotos></div>' : ''}
         <label class="knop licht breed fotoknop">Foto of screenshot toevoegen<input type="file" name="fotos" accept="image/*" multiple></label>
         <small class="gekozen" aria-live="polite"></small></div>
       <label class="veld">Keuzevak<input name="keuzes" maxlength="200" value="${esc((a.keuzes || []).join(', '))}" autocomplete="off"><small>Optioneel. Opties met komma's ertussen; elke keer kies je er één, niets gekozen betekent niet.</small></label>
+      </details>
       <p class="foutregel" role="alert"></p>
       <div class="knoppen"><button class="knop">Opslaan</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
       ${id ? `<div class="knoppen">${kan ? `<button type="button" class="knop gevaar" data-doe="stopvanaf" data-vanaf="${d}">Stoppen vanaf ${esc(maandKort(d))}</button>` : ''}<button type="button" class="knop gevaar" data-doe="afspraakweg">Helemaal verwijderen</button></div>` : ''}
@@ -675,6 +739,18 @@ async function bewaarAfspraak(f) {
     link: leeg('link'),
     keuzes: (() => { const k = String(fd.get('keuzes') || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8); return k.length ? k : null; })()
   };
+  if (fd.get('heledag') === 'on') { velden.begin_tijd = null; velden.eind_tijd = null; velden.vertrek = null; }
+  const sv = f.dataset.sv;
+  if (sv) {
+    const wie = String(fd.get('bijwie') || '').trim();
+    const komt = fd.get('richting') === 'komt';
+    const kind = f.dataset.kind;
+    if (sv === 'spelen') velden.titel = komt ? (wie ? `${wie} komt spelen` : 'Vriendje komt spelen') + (kind ? ` bij ${kind}` : '') : `Spelen ${kind}${wie ? ' bij ' + wie : ''}`.trim();
+    else velden.titel = komt ? (wie ? `Visite: ${wie}` : 'Visite') : (wie ? `Op visite bij ${wie}` : 'Op visite');
+    if (komt) { velden.plek = velden.plek || 'Thuis'; velden.vertrek = null; if (sv === 'visite') { velden.brengt_id = null; velden.haalt_id = null; } }
+    else if (sv === 'spelen' && wie && !velden.plek) velden.plek = 'Bij ' + wie;
+    velden.titel = velden.titel.slice(0, 80);
+  }
   if (!velden.titel) throw new Error('Vul in wat het is.');
   if (velden.link && !/^https?:\/\//i.test(velden.link)) throw new Error('Een link begint met https://');
   if (!isDatum(velden.datum)) throw new Error('Vul een datum in.');
@@ -788,7 +864,23 @@ async function start() {
     if (!e.offline || !personen.length) return toonFout(e);
   }
   if (!personen.length) return geenToegang();
-  route();
+  const stuk = gedeeld();
+  await route();
+  if (stuk) voorstelVel(stuk.tekst, stuk.onderwerp, vandaag()).catch(toonFout);
+}
+
+// Voorstel uit tekst (geplakt of gedeeld vanuit een andere app).
+async function voorstelVel(tekst, onderwerp, d) {
+  const v = leesAfspraak(tekst, onderwerp, personen);
+  return afspraakVel(null, d, { ...v, datum: v.datum || d || vandaag(), voorstel: true });
+}
+
+function gedeeld() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('delen')) return null;
+  const stuk = { onderwerp: q.get('title') || '', tekst: [q.get('text'), q.get('url')].filter(Boolean).join('\n') };
+  history.replaceState(null, '', location.pathname + location.hash);
+  return stuk.tekst || stuk.onderwerp ? stuk : null;
 }
 
 /* ---------- Gebeurtenissen ---------- */
@@ -832,7 +924,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
+  const el = e.target.closest('[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
   if (!el) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
@@ -912,7 +1004,18 @@ document.addEventListener('click', async (e) => {
       return await keerVel(scherm.dataset.datum, a);
     }
     if (el.dataset.afspraak) return await afspraakVel(el.dataset.afspraak, scherm.dataset.datum);
-    if ('nieuw' in el.dataset) return await afspraakVel(null, scherm.dataset.datum);
+    if ('nieuw' in el.dataset) return nieuwVel(el.dataset.datum || scherm.dataset.datum || vandaag());
+    if (el.dataset.stapwie) return soortVel(el.dataset.datum, el.dataset.stapwie);
+    if (el.dataset.stapsoort) {
+      const wie = el.dataset.wie;
+      const ids = wie === 'gezin' ? gezinsleden().map((p) => p.id) : [wie];
+      return await afspraakVel(null, el.dataset.datum, { categorie: el.dataset.stapsoort, personen: ids });
+    }
+    if (el.dataset.doe === 'plakvoorstel') {
+      const tekst = vel.querySelector('#plakTekst').value.trim();
+      if (!tekst) return meld('Plak eerst de tekst.', true);
+      return await voorstelVel(tekst, '', el.dataset.datum);
+    }
     if (el.dataset.doe === 'vrijweg') {
       await api.verwijder('gp_vrij', 'id=eq.' + el.closest('form').dataset.id);
       vel.close(); meld('Verwijderd'); return route();
