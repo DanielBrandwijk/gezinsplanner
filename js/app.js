@@ -20,6 +20,7 @@ const TAKEN = {
 };
 const VOLGORDE = ['oppas', 'brengen', 'overblijf', 'halen', 'eten'];
 const VAST = ['brengen', 'overblijf', 'halen', 'eten'];
+const SCHOOL = ['brengen', 'overblijf', 'halen'];
 const DAGDEEL = { hele: 'Hele dag', ochtend: 'Ochtend', middag: 'Middag' };
 const SOORTEN = { ouder: 'Ouder', kind: 'Kind', oppas: 'Oppas', anders: 'Iemand anders' };
 const KLEUREN = ['#1d6b57', '#8a3f6b', '#8a5a00', '#2f5d9e', '#6b4fa0', '#a0432a', '#2e7d7a', '#5b6870'];
@@ -92,12 +93,14 @@ async function dagScherm([d]) {
   if (nr !== schermNr) return;
 
   const werk = rijen.filter((r) => r.taak === 'werk');
-  const per = Object.fromEntries(rijen.filter((r) => r.taak !== 'werk').map((r) => [r.taak, r]));
+  const vrij = rijen.find((r) => r.taak === 'vrij');
+  const per = Object.fromEntries(rijen.filter((r) => r.taak !== 'werk' && r.taak !== 'vrij').map((r) => [r.taak, r]));
   const werker = werk.length ? naam(werk[0].wie_id) : '';
   const regels = VOLGORDE.filter((t) => per[t] || t === 'eten').map((t) => taakRegel(t, per[t], werker));
-  const ontbreekt = VOLGORDE.filter((t) => !per[t] && t !== 'eten');
+  const ontbreekt = VOLGORDE.filter((t) => !per[t] && t !== 'eten' && !(vrij && SCHOOL.includes(t)));
 
   scherm.innerHTML = kop
+    + (vrij ? `<div class="werk vrij"><span class="p eten" aria-hidden="true">☀</span><span><b>${esc(vrij.tekst)}</b><small>Geen school</small></span></div>` : '')
     + werk.map((w) => `<button class="werk" data-werk="${w.wie_id}">${rondje(w.wie_id)}<span><b>${esc(naam(w.wie_id))} werkt</b><small>${DAGDEEL[w.tekst] || ''}</small></span></button>`).join('')
     + `<div class="kaart">${regels.join('')}</div>`
     + `<div class="toevoegen">${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button></div>`
@@ -150,13 +153,15 @@ async function weekScherm([d]) {
       return `<span title="${TAKEN[t].naam}: ${esc(naam(x.wie_id))}">${rondje(x.wie_id, 'klein')}</span>`;
     }).join('');
     const notities = [];
+    const vrij = vind('vrij');
+    if (vrij) notities.push(esc(vrij.tekst));
     r.filter((x) => x.taak === 'werk').forEach((x) => notities.push(`${esc(naam(x.wie_id))} werkt (${(DAGDEEL[x.tekst] || '').toLowerCase()})`));
     const op = vind('oppas');
     if (op && !op.vervalt) notities.push(`${esc(naam(op.wie_id))} passen op`);
     const eten = vind('eten');
     if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
     if (r.some((x) => x.waarschuwing)) notities.push('<span class="let let-fout">let op</span>');
-    dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || '<small>Geen vaste taken</small>'}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
+    dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || `<small>${vrij ? 'Geen school' : 'Geen vaste taken'}</small>`}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
   }
   scherm.innerHTML = kop
     + '<p class="legenda">Rondjes: brengen, overblijf, halen. Tik op een dag om iets te wijzigen.</p>'
@@ -168,7 +173,10 @@ async function vastScherm() {
   const nr = schermNr;
   const v = vandaag();
   scherm.innerHTML = '<h1>Vaste week</h1><p class="leegte">Even laden…</p>';
-  const regels = await api.haal('gp_ritme', `select=*&or=(tot.is.null,tot.gte.${v})&order=vanaf.asc`);
+  const [regels, vrije] = await Promise.all([
+    api.haal('gp_ritme', `select=*&or=(tot.is.null,tot.gte.${v})&order=vanaf.asc`),
+    api.haal('gp_vrij', `select=*&tot=gte.${v}&order=van.asc`)
+  ]);
   if (nr !== schermNr) return;
   const geldig = (wd, t) => {
     const r = regels.filter((x) => x.weekdag === wd && x.taak === t);
@@ -185,7 +193,13 @@ async function vastScherm() {
   }).join('')}</tr>`).join('');
   scherm.innerHTML = `<h1>Vaste week</h1>
     <p class="klein">Zo gaat het normaal. Tik op een vakje om het voor elke week te veranderen. Werkdagen en uitzonderingen zet je bij Dag.</p>
-    <div class="kaart"><table class="vast"><thead><tr><th></th>${VAST.map((t) => `<th>${TAKEN[t].naam.replace(' school', '')}</th>`).join('')}</tr></thead><tbody>${rijen}</tbody></table></div>`;
+    <div class="kaart"><table class="vast"><thead><tr><th></th>${VAST.map((t) => `<th>${TAKEN[t].naam.replace(' school', '')}</th>`).join('')}</tr></thead><tbody>${rijen}</tbody></table></div>
+    <section class="kaart vol"><h2>Vakanties en vrije dagen</h2>
+      <p class="klein">Op deze dagen is er geen brengen, halen of overblijf.</p>
+      ${vrije.map((x) => `<button class="persoon" data-vrij="${x.id}"><span class="p eten" aria-hidden="true">☀</span><span><b>${esc(x.naam)}</b><small>${x.van === x.tot ? esc(dagNaam(x.van)) : `${esc(maandKort(x.van))} t/m ${esc(maandKort(x.tot))}`}</small></span></button>`).join('') || '<p class="klein">Geen vakanties gepland.</p>'}
+      <button class="knop licht breed" data-vrij="">Vrije dag of vakantie toevoegen</button>
+    </section>`;
+  scherm.dataset.vrij = JSON.stringify(vrije);
   scherm.dataset.regels = JSON.stringify(VAST.flatMap((t) => [1, 2, 3, 4, 5, 6, 7].map((wd) => [wd + t, geldig(wd, t)])));
 }
 
@@ -250,6 +264,18 @@ async function werkVel(d, wieId) {
     </form>`);
 }
 
+function vrijVel(x) {
+  const v = vandaag();
+  openVel(`<form data-form="vrij" data-id="${x ? x.id : ''}">
+      <h2 id="velKop">${x ? esc(x.naam) : 'Vrije dag of vakantie'}</h2>
+      <label class="veld">Naam<input name="naam" required maxlength="60" value="${esc(x ? x.naam : '')}" placeholder="Bijvoorbeeld studiedag" autocomplete="off"></label>
+      <div class="naast"><label class="veld">Van<input name="van" type="date" required value="${x ? x.van : v}"></label>
+      <label class="veld">Tot en met<input name="tot" type="date" required value="${x ? x.tot : v}"></label></div>
+      <p class="foutregel" role="alert"></p>
+      <div class="knoppen"><button class="knop">Opslaan</button>${x ? '<button type="button" class="knop gevaar" data-doe="vrijweg">Verwijderen</button>' : ''}<button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </form>`);
+}
+
 function persoonVel(p) {
   const nieuw = !p;
   p = p || { naam: '', afkorting: '', soort: 'anders', kleur: KLEUREN[personen.length % KLEUREN.length], actief: true };
@@ -289,6 +315,16 @@ async function bewaarWerk(f) {
   bewaar('werker', velden.wie_id);
   if (f.dataset.id) await api.wijzig('gp_afspraken', 'id=eq.' + f.dataset.id, velden);
   else await api.voegToe('gp_afspraken', { titel: 'Werk', soort: 'werk', datum: f.dataset.datum, ...velden });
+}
+
+async function bewaarVrij(f) {
+  const fd = new FormData(f);
+  const velden = { naam: String(fd.get('naam')).trim(), van: fd.get('van'), tot: fd.get('tot') };
+  if (!velden.naam) throw new Error('Vul een naam in.');
+  if (!isDatum(velden.van) || !isDatum(velden.tot)) throw new Error('Vul beide datums in.');
+  if (velden.tot < velden.van) throw new Error('De einddatum ligt voor de begindatum.');
+  if (f.dataset.id) await api.wijzig('gp_vrij', 'id=eq.' + f.dataset.id, velden);
+  else await api.voegToe('gp_vrij', velden);
 }
 
 async function bewaarPersoon(f) {
@@ -341,6 +377,7 @@ async function route() {
   delete scherm.dataset.datum;
   delete scherm.dataset.rijen;
   delete scherm.dataset.regels;
+  delete scherm.dataset.vrij;
   if (!api.ingelogd()) return inlogScherm();
   const [pagina = '', ...delen] = location.hash.replace(/^#\/?/, '').split('/');
   const P = PAGINAS[pagina] || PAGINAS[''];
@@ -387,6 +424,7 @@ async function verwerkFormulier(f) {
     if (soort === 'taak') await bewaarTaak(f);
     if (soort === 'werk') await bewaarWerk(f);
     if (soort === 'persoon') await bewaarPersoon(f);
+    if (soort === 'vrij') await bewaarVrij(f);
     vel.close();
     meld('Opgeslagen');
     route();
@@ -406,7 +444,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon]');
+  const el = e.target.closest('[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij]');
   if (!el) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
@@ -422,6 +460,11 @@ document.addEventListener('click', async (e) => {
       await api.verwijder('gp_afspraken', 'id=eq.' + el.closest('form').dataset.id);
       vel.close(); meld('Werkdag verwijderd'); return route();
     }
+    if (el.dataset.doe === 'vrijweg') {
+      await api.verwijder('gp_vrij', 'id=eq.' + el.closest('form').dataset.id);
+      vel.close(); meld('Verwijderd'); return route();
+    }
+    if ('vrij' in el.dataset && !el.closest('dialog')) return vrijVel(JSON.parse(scherm.dataset.vrij || '[]').find((x) => x.id === el.dataset.vrij));
     if (el.dataset.wd) {
       const wd = Number(el.dataset.wd);
       const regels = Object.fromEntries(JSON.parse(scherm.dataset.regels || '[]'));

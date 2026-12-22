@@ -130,3 +130,6 @@ legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .melding { position: fixed; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 9; max-width: 420px; margin: 0 auto; padding: 12px 16px; text-align: center; color: var(--opbalk); background: var(--balk); border-radius: 10px; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; }
 .melding.zichtbaar { opacity: 1; visibility: visible; }
 .melding.fout { background: #8c2418; color: #fff; }
+.werk.vrij { cursor: default; background: var(--let); border-color: var(--rand); }
+.naast { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.naast input { min-width: 0; }
