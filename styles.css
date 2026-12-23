@@ -338,3 +338,14 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .ideeknoppen { display: flex; gap: 6px; flex-shrink: 0; }
 .ideeknoppen .knop { min-height: 40px; padding: 4px 12px; font-size: .9rem; }
 .ideetje { color: var(--zacht); font-style: italic; }
+
+/* Boodschappen */
+.snel .mic { position: static; flex-shrink: 0; width: 48px; height: 48px; }
+.bood { display: flex; align-items: center; border-top: 1px solid var(--lijn); }
+.bood:first-child { border-top: 0; }
+.boodknop { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; font: inherit; font-size: 1.05rem; text-align: left; color: inherit; background: none; border: 0; cursor: pointer; }
+.vinkje { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid var(--zacht); border-radius: 8px; color: var(--opaccent, #fff); font-weight: 700; }
+.bood.klaar .vinkje { background: var(--accent); border-color: var(--accent); }
+.bood.klaar .boodtekst { color: var(--zacht); text-decoration: line-through; }
+.boodweg { flex-shrink: 0; width: 44px; height: 44px; font-size: 1rem; color: var(--zacht); background: none; border: 0; cursor: pointer; }
+.tabs a span { white-space: nowrap; }

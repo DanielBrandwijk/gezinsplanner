@@ -23,6 +23,10 @@ class PushService : FirebaseMessagingService() {
         if (!Api.ingelogd) return
         Werk.nu(this)
         val d = bericht.data
+        if (d["soort"] == "week") {
+            if (Api.weekmelding) Push.toon(this, 7701, d["naam"].orEmpty(), d["tekst"].orEmpty(), d["datum"], "#/week/")
+            return
+        }
         if (d["soort"] == "avond") {
             if (Api.avondmelding) Push.toon(this, 7700, d["naam"].orEmpty(), d["tekst"].orEmpty(), d["datum"])
             return
@@ -42,10 +46,10 @@ object Push {
             })
     }
 
-    fun toon(context: Context, id: Int, naam: String, tekst: String, datum: String?) {
+    fun toon(context: Context, id: Int, naam: String, tekst: String, datum: String?, pad: String = "#/dag/") {
         kanaal(context)
         val open = PendingIntent.getActivity(context, id,
-            Intent(Intent.ACTION_VIEW, Uri.parse(PLANNER + if (datum.isNullOrBlank()) "" else "#/dag/$datum")),
+            Intent(Intent.ACTION_VIEW, Uri.parse(PLANNER + if (datum.isNullOrBlank()) "" else "$pad$datum")),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = android.app.Notification.Builder(context, KANAAL)
             .setSmallIcon(R.drawable.ic_melding)

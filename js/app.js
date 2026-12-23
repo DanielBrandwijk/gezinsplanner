@@ -30,7 +30,8 @@ const ICOON = {
   dag: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/><circle cx="12" cy="15" r="1.6"/>',
   week: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2M8 17h2M14 17h2"/>',
   vast: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>',
-  todo: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>'
+  todo: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>',
+  lijst: '<path d="M3 4h2l2.4 11h11l2-8H6.3"/><circle cx="9" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/>'
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICOON[n]}</svg>`;
 
@@ -40,6 +41,7 @@ const PAGINAS = {
   week: { naam: 'Week', icoon: 'week', maak: weekScherm },
   vast: { naam: 'Vast', icoon: 'vast', maak: vastScherm },
   todo: { naam: 'To-do', icoon: 'todo', maak: todoScherm },
+  lijst: { naam: 'Boodschappen', icoon: 'lijst', maak: boodschappenScherm },
   keuken: { maak: keukenScherm },
   instellingen: { maak: instellingenScherm },
   google: { maak: googleScherm }
@@ -643,6 +645,43 @@ async function instellingenScherm() {
   toonBronnen().catch(() => { const v = document.getElementById('bronVak'); if (v) v.innerHTML = '<p class="klein">Kon de agenda\'s niet laden.</p>'; });
 }
 
+/* ---------- Boodschappen ---------- */
+// 'melk, brood en kaas' (getypt of ingesproken) wordt drie boodschappen.
+const splitsBoodschappen = (t) => String(t || '').split(/\s*(?:[,;\n]|\s+en\s+|\s+plus\s+)\s*/i)
+  .map((x) => x.trim().replace(/[.!?]+$/, '')).filter(Boolean)
+  .map((x) => (x.charAt(0).toUpperCase() + x.slice(1)).slice(0, 80));
+const boodRegel = (x) => `<div class="bood${x.klaar ? ' klaar' : ''}">
+    <button type="button" class="boodknop" data-bood="${x.id}" aria-pressed="${x.klaar}"><span class="vinkje" aria-hidden="true">${x.klaar ? '✓' : ''}</span><span class="boodtekst">${esc(x.tekst)}</span></button>
+    ${x.klaar ? '' : `<button type="button" class="boodweg" data-boodweg="${x.id}" aria-label="${esc(x.tekst)} weghalen">✕</button>`}</div>`;
+async function boodschappenScherm() {
+  const nr = schermNr;
+  scherm.innerHTML = '<h1 style="margin-bottom:1rem">Boodschappen</h1><p class="leegte">Even laden…</p>';
+  const lijst = await api.haal('gp_boodschappen', 'select=id,tekst,klaar&order=gemaakt_op.asc&limit=300');
+  if (nr !== schermNr) return;
+  const open = lijst.filter((x) => !x.klaar);
+  const mandje = lijst.filter((x) => x.klaar);
+  scherm.innerHTML = `<h1 style="margin-bottom:1rem">Boodschappen</h1>
+    <form class="snel" data-form="boodschap"><label class="verborgen" for="snelBood">Nieuwe boodschappen</label>
+      <input id="snelBood" name="tekst" required maxlength="400" placeholder="Bijvoorbeeld melk, brood en kaas" autocomplete="off" enterkeyhint="done">
+      ${kanDicteren ? '<button type="button" class="mic" data-dicteer="snelBood" aria-pressed="false" aria-label="Inspreken"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : ''}
+      <button class="knop" aria-label="Toevoegen">+</button></form>
+    ${kanDicteren ? '<p class="klein" style="margin-top:-8px">Tik op de microfoon en zeg bijvoorbeeld: melk, brood en kaas. Dat worden drie boodschappen.</p>' : ''}
+    ${open.length ? `<div class="kaart">${open.map(boodRegel).join('')}</div>` : '<p class="leegte">De lijst is leeg.</p>'}
+    ${mandje.length ? `<h2>In het mandje (${mandje.length})</h2><div class="kaart">${mandje.map(boodRegel).join('')}</div>
+      <button type="button" class="knop licht breed" data-doe="mandjeleeg">Mandje leegmaken</button>` : ''}`;
+  scherm.dataset.bood = JSON.stringify(lijst);
+}
+async function bewaarBoodschappen(f) {
+  const bestaand = new Set(JSON.parse(scherm.dataset.bood || '[]').filter((x) => !x.klaar).map((x) => x.tekst.toLowerCase()));
+  const nieuw = [...new Set(splitsBoodschappen(f.tekst.value))].filter((t) => !bestaand.has(t.toLowerCase()));
+  const terug = JSON.parse(scherm.dataset.bood || '[]').filter((x) => x.klaar && nieuw.some((t) => t.toLowerCase() === x.tekst.toLowerCase()));
+  // Wat al in het mandje lag, komt terug op de lijst in plaats van dubbel.
+  if (terug.length) await api.wijzig('gp_boodschappen', `id=in.(${terug.map((x) => x.id).join(',')})`, { klaar: false, klaar_op: null });
+  const rest = nieuw.filter((t) => !terug.some((x) => x.tekst.toLowerCase() === t.toLowerCase()));
+  if (rest.length) await api.voegToe('gp_boodschappen', rest.map((tekst) => ({ tekst })));
+  return nieuw.length;
+}
+
 /* ---------- Ideeën: afspraken die nog niet vaststaan ---------- */
 const haalIdeeen = (van, tot) => api.haal('gp_afspraken', `select=id,titel,datum,begin_tijd,eind_tijd,plek,notitie,gp_afspraak_personen(persoon_id)&soort=eq.gewoon&idee=is.true&datum=gte.${van}&datum=lte.${tot}&order=datum.asc,begin_tijd.asc.nullsfirst`).catch(() => []);
 function ideeenBlok(ideeen) {
@@ -1157,7 +1196,7 @@ function toonTabs(huidig) {
   tabs.hidden = false;
   naarInstellingen.hidden = false;
   const actief = huidig === '' ? 'dag' : huidig;
-  tabs.innerHTML = ['dag', 'week', 'todo', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(k)}<span>${PAGINAS[k].naam}${k === 'dag' ? '<span class="teller" id="teller" hidden></span>' : ''}</span></a>`).join('');
+  tabs.innerHTML = ['dag', 'week', 'todo', 'lijst', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(k)}<span>${PAGINAS[k].naam}${k === 'dag' ? '<span class="teller" id="teller" hidden></span>' : ''}</span></a>`).join('');
   telNieuws();
 }
 
@@ -1243,6 +1282,12 @@ async function verwerkFormulier(f) {
     if (soort === 'etenweek') await bewaarEtenWeek(f);
     if (soort === 'bron') await bewaarBron(f);
     if (soort === 'idee') await bewaarIdee(f);
+    if (soort === 'boodschap') {
+      const n = await bewaarBoodschappen(f);
+      meld(n ? (n === 1 ? 'Toegevoegd' : `${n} toegevoegd`) : 'Staat al op de lijst');
+      await route();
+      return;
+    }
     if (soort === 'todo-snel') { await api.voegToe('gp_todo', { tekst: f.tekst.value.trim() }); meld('Toegevoegd'); return route(); }
     vel.close();
     meld('Opgeslagen');
@@ -1263,7 +1308,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
+  const el = e.target.closest('[data-bood],[data-boodweg],button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
   if (!el) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
@@ -1359,6 +1404,18 @@ document.addEventListener('click', async (e) => {
     }
     if (el.dataset.doe === 'etenweek') return etenWeekVel();
     if (el.dataset.doe === 'bronnieuw') return bronVel();
+    if (el.dataset.bood) {
+      const rij = el.closest('.bood');
+      const klaar = !rij.classList.contains('klaar');
+      rij.classList.toggle('klaar', klaar);
+      el.querySelector('.vinkje').textContent = klaar ? '✓' : '';
+      el.setAttribute('aria-pressed', String(klaar));
+      try { await api.wijzig('gp_boodschappen', 'id=eq.' + el.dataset.bood, { klaar, klaar_op: klaar ? new Date().toISOString() : null }); }
+      catch (e) { rij.classList.toggle('klaar', !klaar); throw e; }
+      return;
+    }
+    if (el.dataset.boodweg) { await api.verwijder('gp_boodschappen', 'id=eq.' + el.dataset.boodweg); return route(); }
+    if (el.dataset.doe === 'mandjeleeg') { await api.verwijderStil('gp_boodschappen', 'klaar=is.true'); meld('Mandje leeggemaakt'); return route(); }
     if (el.dataset.doe === 'ideenieuw') return ideeVel(scherm.dataset.datum || vandaag());
     if (el.dataset.doe === 'ideedoen') {
       await api.wijzig('gp_afspraken', 'id=eq.' + el.dataset.id, { idee: false });
@@ -1462,7 +1519,7 @@ vel.addEventListener('change', (e) => {
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast', 'todo', 'keuken'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast', 'todo', 'lijst', 'keuken'].includes(scherm.dataset.pagina)) route();
 });
 
 window.addEventListener('hashchange', route);

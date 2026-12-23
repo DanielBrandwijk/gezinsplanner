@@ -29,6 +29,9 @@ object Api {
     var thema: String
         get() = opslag.getString("thema", "auto")!!
         set(v) { opslag.edit().putString("thema", v).apply() }
+    var weekmelding: Boolean
+        get() = opslag.getBoolean("weekmelding", true)
+        set(v) { opslag.edit().putBoolean("weekmelding", v).apply() }
     var avondmelding: Boolean
         get() = opslag.getBoolean("avondmelding", true)
         set(v) { opslag.edit().putBoolean("avondmelding", v).apply() }

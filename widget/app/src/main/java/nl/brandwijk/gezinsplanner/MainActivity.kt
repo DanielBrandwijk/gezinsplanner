@@ -136,6 +136,13 @@ class MainActivity : Activity() {
             setPadding(0, (12 * dp).toInt(), 0, (12 * dp).toInt())
             setOnCheckedChangeListener { _, aan -> Api.avondmelding = aan }
         })
+        lijst.addView(Switch(this).apply {
+            text = "Zondagavond om zeven uur: de komende week"
+            textSize = 16f
+            isChecked = Api.weekmelding
+            setPadding(0, (12 * dp).toInt(), 0, (12 * dp).toInt())
+            setOnCheckedChangeListener { _, aan -> Api.weekmelding = aan }
+        })
         val pushTekst = tekst("Pushberichten: ${Api.pushStatus}", 13f)
         scope.launch { runCatching { Push.aanmelden() }; pushTekst.text = "Pushberichten: ${Api.pushStatus}" }
 
