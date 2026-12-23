@@ -44,7 +44,8 @@ const PAGINAS = {
   lijst: { naam: 'Boodschappen', icoon: 'lijst', maak: boodschappenScherm },
   keuken: { maak: keukenScherm },
   instellingen: { maak: instellingenScherm },
-  google: { maak: googleScherm }
+  google: { maak: googleScherm },
+  oppas: { maak: oppasScherm }
 };
 
 /* ---------- Personen ---------- */
@@ -254,12 +255,13 @@ async function dagScherm([d]) {
     </div>
     <nav class="strook" aria-label="Andere dag"><a class="blader" href="#/dag/${plus(d, -7)}" aria-label="Week terug">‹</a>${strook}<a class="blader" href="#/dag/${plus(d, 7)}" aria-label="Week verder">›</a></nav>`;
   scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
-  const [{ rijen, oud }, { rijen: afs }, nieuws, todos, gv, ideeen] = await Promise.all([
+  const [{ rijen, oud }, { rijen: afs }, nieuws, todos, gv, ideeen, oppasOk] = await Promise.all([
     overzicht(d, d), agenda(d, d),
     haalNieuws().catch(() => []),
     api.haal('gp_todo', `select=*&klaar=is.false&datum=lte.${d}&order=datum.asc`).catch(() => []),
     api.haal('gp_gvoorstellen', 'select=id&status=in.(nieuw,gewijzigd)&limit=99').catch(() => []),
-    haalIdeeen(d, d)
+    haalIdeeen(d, d),
+    api.haal('gp_oppas_ok', `select=datum,wie_id&datum=eq.${d}`).catch(() => [])
   ]);
   if (nr !== schermNr) return;
   const mijnTodos = todos.filter((t) => t.datum === d || (d === v && t.datum < v));
@@ -275,7 +277,7 @@ async function dagScherm([d]) {
     + gvBalk(gv.length)
     + (vrij ? `<div class="band vrij"><span aria-hidden="true">☀</span><span><b>${esc(vrij.tekst)}</b> · geen school</span></div>` : '')
     + werk.map((w) => `<button class="band" data-werk="${w.wie_id}" style="--k:${kleurVan(w.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(w.wie_id))} werkt</b> · ${(DAGDEEL[w.tekst] || '').toLowerCase()}</span></button>`).join('')
-    + (per.oppas && !per.oppas.vervalt ? `<button class="band" data-taak="oppas" style="--k:${kleurVan(per.oppas.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(per.oppas.wie_id))} past op</b>${taakLabel(per.oppas, werker) ? ' ' + taakLabel(per.oppas, werker) : ''}</span></button>` : '')
+    + (per.oppas && !per.oppas.vervalt ? `<button class="band" data-taak="oppas" style="--k:${kleurVan(per.oppas.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(per.oppas.wie_id))} ${pastOp(per.oppas.wie_id)}</b>${taakLabel(per.oppas, werker) ? ' ' + taakLabel(per.oppas, werker) : ''}${isOppas(per.oppas.wie_id) ? (oppasOk.some((x) => x.wie_id === per.oppas.wie_id) ? ' <span class="ok">✓ bevestigd</span>' : ' <span class="let">nog niet bevestigd</span>') : ''}</span></button>` : '')
     + (() => { const b = botsingen(afs); afs.forEach((a) => { a.letop = b.get(a.afspraak_id); }); return tijdlijn(per, afs, werker); })()
     + taakRegel('eten', per.eten, werker)
     + ideeenBlok(ideeen)
@@ -527,7 +529,7 @@ async function weekScherm([d]) {
       <a class="blader" href="#/week/${plus(ma, 7)}" aria-label="Volgende week">›</a>
     </div>`;
   scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
-  const [{ rijen, oud }, { rijen: afs }, ideeen] = await Promise.all([overzicht(ma, zo), agenda(ma, zo), haalIdeeen(ma, zo)]);
+  const [{ rijen, oud }, { rijen: afs }, ideeen, oppasOk] = await Promise.all([overzicht(ma, zo), agenda(ma, zo), haalIdeeen(ma, zo), api.haal('gp_oppas_ok', `select=datum,wie_id&datum=gte.${ma}&datum=lte.${zo}`).catch(() => [])]);
   if (nr !== schermNr) return;
 
   const dagen = [];
@@ -546,7 +548,7 @@ async function weekScherm([d]) {
     if (vrij) notities.push(esc(vrij.tekst));
     r.filter((x) => x.taak === 'werk').forEach((x) => notities.push(`${stipjes([x.wie_id])}${esc(naam(x.wie_id))} werkt (${(DAGDEEL[x.tekst] || '').toLowerCase()})`));
     const op = vind('oppas');
-    if (op && !op.vervalt) notities.push(`${stipjes([op.wie_id])}${esc(naam(op.wie_id))} passen op`);
+    if (op && !op.vervalt) notities.push(`${stipjes([op.wie_id])}${esc(naam(op.wie_id))} ${pastOp(op.wie_id)}${oppasOk.some((x) => x.datum === dag && x.wie_id === op.wie_id) ? ' ✓' : ''}`);
     const eten = vind('eten');
     if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
     afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${stipjes(a.personen)}${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${dagVan(a)}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
@@ -558,7 +560,7 @@ async function weekScherm([d]) {
   scherm.innerHTML = kop
     + '<p class="legenda">Rondjes: brengen, overblijf, halen. Tik op een dag om iets te wijzigen.</p>'
     + `<div class="kaart">${dagen.join('')}</div>`
-    + '<div class="toevoegen"><button data-doe="etenweek">🍲 Eten voor deze week</button></div>' + standRegel(oud);
+    + '<div class="toevoegen"><button data-doe="etenweek">🍲 Eten voor deze week</button><a class="knoplink" href="#/oppas">👵 Oppasdagen</a></div>' + standRegel(oud);
 }
 
 let etenWeek = [];
@@ -643,6 +645,43 @@ async function instellingenScherm() {
       <button class="knop licht" data-doe="uitloggen">Uitloggen</button></section>
     ${installeer ? '<button class="knop breed" data-doe="installeer">Zet de planner op je telefoon</button>' : ''}`;
   toonBronnen().catch(() => { const v = document.getElementById('bronVak'); if (v) v.innerHTML = '<p class="klein">Kon de agenda\'s niet laden.</p>'; });
+}
+
+/* ---------- Oppasdagen: overzicht sturen en bevestigen ---------- */
+const isOppas = (id) => !!pers(id) && !['ouder', 'samen'].includes(pers(id).soort);
+const pastOp = (id) => (/ en /.test(naam(id)) ? 'passen op' : 'past op');
+async function oppasScherm() {
+  const nr = schermNr;
+  const v = vandaag();
+  const tot = plus(v, 62);
+  scherm.innerHTML = '<h1 style="margin-bottom:1rem">Oppasdagen</h1><p class="leegte">Even laden…</p>';
+  const [{ rijen }, ok] = await Promise.all([overzicht(v, tot), api.haal('gp_oppas_ok', `select=datum,wie_id&datum=gte.${v}`)]);
+  if (nr !== schermNr) return;
+  const dagen = rijen.filter((r) => r.taak === 'oppas' && !r.vervalt && isOppas(r.wie_id)).map((r) => ({
+    datum: r.datum, wie_id: r.wie_id,
+    werkers: rijen.filter((w) => w.taak === 'werk' && w.datum === r.datum).map((w) => w.wie_id),
+    ok: ok.some((x) => x.datum === r.datum && x.wie_id === r.wie_id)
+  }));
+  const open = dagen.filter((x) => !x.ok).length;
+  const regel = (x) => `<label class="oppasdag${x.ok ? ' klaar' : ''}"><input type="checkbox" data-oppasok="${x.datum}|${x.wie_id}" ${x.ok ? 'checked' : ''}>
+      <span><b>${esc(groot(dagNaam(x.datum)))}</b><small>${esc(naam(x.wie_id))}${x.werkers.length ? ' · ' + x.werkers.map((w) => esc(naam(w))).join(' en ') + ' ' + (x.werkers.length > 1 ? 'werken' : 'werkt') : ''}</small></span>
+      <span class="oppasstand">${x.ok ? '✓ bevestigd' : 'nog niet'}</span></label>`;
+  scherm.innerHTML = `<h1 style="margin-bottom:.4rem">Oppasdagen</h1>
+    <p class="klein" style="margin-bottom:1rem">De komende twee maanden. Vink een dag aan als de oppas heeft gezegd dat het lukt.</p>
+    ${dagen.length ? `<div class="kaart">${dagen.map(regel).join('')}</div>
+      <label class="veld vink"><input type="checkbox" id="oppasAlles">Ook de dagen die al bevestigd zijn</label>
+      <button type="button" class="knop breed" data-doe="oppasstuur">Overzicht versturen${open ? ` (${open} open)` : ''}</button>
+      <p class="klein">Je kiest daarna zelf de app, bijvoorbeeld WhatsApp.</p>`
+    : '<p class="leegte">Geen oppasdagen in de komende twee maanden.</p>'}`;
+  scherm.dataset.oppas = JSON.stringify(dagen);
+}
+function oppasTekst(alles) {
+  const dagen = JSON.parse(scherm.dataset.oppas || '[]').filter((x) => alles || !x.ok);
+  if (!dagen.length) return '';
+  const wie = [...new Set(dagen.map((x) => naam(x.wie_id)))].join(' en ');
+  const werkers = [...new Set(dagen.flatMap((x) => x.werkers).map(naam))];
+  const regels = dagen.map((x) => `• ${groot(dagNaam(x.datum))}${x.ok ? ' ✓ (al afgesproken)' : ''}`);
+  return `Hoi ${wie}!\n\nOp deze dagen ${werkers.length ? (werkers.length > 1 ? 'werken' : 'werkt') + ' ' + werkers.join(' en ') + ' en ' : ''}zouden we heel graag oppas hebben:\n${regels.join('\n')}\n\nKunnen jullie laten weten of dat lukt? Dank jullie wel!`;
 }
 
 /* ---------- Boodschappen ---------- */
@@ -1308,7 +1347,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-bood],[data-boodweg],button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
+  const el = e.target.closest('[data-oppasok],[data-bood],[data-boodweg],button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
   if (!el) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
@@ -1404,6 +1443,32 @@ document.addEventListener('click', async (e) => {
     }
     if (el.dataset.doe === 'etenweek') return etenWeekVel();
     if (el.dataset.doe === 'bronnieuw') return bronVel();
+    if (el.dataset.oppasok) {
+      const [datum, wie_id] = el.dataset.oppasok.split('|');
+      const rij = el.closest('.oppasdag');
+      const aan = el.checked;
+      rij.classList.toggle('klaar', aan);
+      rij.querySelector('.oppasstand').textContent = aan ? '✓ bevestigd' : 'nog niet';
+      const lijst = JSON.parse(scherm.dataset.oppas || '[]');
+      const x = lijst.find((d) => d.datum === datum && d.wie_id === wie_id);
+      if (x) x.ok = aan;
+      scherm.dataset.oppas = JSON.stringify(lijst);
+      const open = lijst.filter((d) => !d.ok).length;
+      const knop = scherm.querySelector('[data-doe="oppasstuur"]');
+      if (knop) knop.textContent = 'Overzicht versturen' + (open ? ` (${open} open)` : '');
+      try {
+        if (aan) await api.voegToe('gp_oppas_ok', { datum, wie_id }, 'ignore-duplicates');
+        else await api.verwijderStil('gp_oppas_ok', `datum=eq.${datum}&wie_id=eq.${wie_id}`);
+      } catch (fout) { el.checked = !aan; rij.classList.toggle('klaar', !aan); throw fout; }
+      return;
+    }
+    if (el.dataset.doe === 'oppasstuur') {
+      const tekst = oppasTekst(document.getElementById('oppasAlles')?.checked);
+      if (!tekst) return meld('Alle dagen zijn al bevestigd. Vink aan dat je ook die wilt sturen.', true);
+      if (navigator.share) { try { await navigator.share({ text: tekst }); } catch (e) { /* geannuleerd */ } return; }
+      try { await navigator.clipboard.writeText(tekst); meld('Gekopieerd: plak het in een bericht'); } catch (e) { meld('Kopiëren lukte niet', true); }
+      return;
+    }
     if (el.dataset.bood) {
       const rij = el.closest('.bood');
       const klaar = !rij.classList.contains('klaar');

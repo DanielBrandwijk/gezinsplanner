@@ -349,3 +349,14 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .bood.klaar .boodtekst { color: var(--zacht); text-decoration: line-through; }
 .boodweg { flex-shrink: 0; width: 44px; height: 44px; font-size: 1rem; color: var(--zacht); background: none; border: 0; cursor: pointer; }
 .tabs a span { white-space: nowrap; }
+
+/* Oppasdagen */
+.oppasdag { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--lijn); cursor: pointer; }
+.oppasdag:first-child { border-top: 0; }
+.oppasdag input { width: 24px; height: 24px; flex-shrink: 0; accent-color: var(--accent); }
+.oppasdag > span:nth-of-type(1) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.oppasdag small { color: var(--zacht); }
+.oppasstand { font-size: .85rem; color: var(--zacht); white-space: nowrap; }
+.oppasdag.klaar .oppasstand { color: var(--accent); font-weight: 600; }
+.ok { display: inline-block; margin-top: 2px; padding: 0 6px; font-size: .8rem; color: var(--accent); font-weight: 600; }
+.toevoegen .knoplink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: .9rem; color: var(--tekst); text-decoration: none; background: var(--kaart); border: 1px solid var(--rand); border-radius: 22px; }
