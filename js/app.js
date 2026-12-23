@@ -1141,6 +1141,7 @@ async function afspraakVel(id, d, start = {}) {
       </details>
       <p class="foutregel" role="alert"></p>
       <div class="knoppen"><button class="knop">Opslaan</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+      ${id ? `<div class="knoppen kopierij"><button type="button" class="knop licht breed" data-doe="kopieer">📋 Kopiëren naar andere dag</button></div>` : ''}
       ${id ? `<div class="knoppen">${kan ? `<button type="button" class="knop gevaar" data-doe="stopvanaf" data-vanaf="${d}">Stoppen vanaf ${esc(maandKort(d))}</button>` : ''}<button type="button" class="knop gevaar" data-doe="afspraakweg">Helemaal verwijderen</button></div>` : ''}
     </form>`);
   if (id) toonBijlagen(id, true);
@@ -1464,7 +1465,7 @@ async function verwerkFormulier(f) {
     }
     if (soort === 'todo-snel') { await api.voegToe('gp_todo', { tekst: f.tekst.value.trim() }); meld('Toegevoegd'); return route(); }
     vel.close();
-    meld('Opgeslagen');
+    meld(soort === 'afspraak' && f.dataset.kopie ? 'Gekopieerd naar ' + dagNaam(f.datum.value) : 'Opgeslagen');
     route();
   } catch (e) {
     if (e.uitgelogd) { vel.close(); return inlogScherm('Log opnieuw in.'); }
@@ -1505,6 +1506,23 @@ document.addEventListener('click', async (e) => {
       const f = el.closest('form');
       await api.verwijderStil('gp_dagtaken', `datum=eq.${f.dataset.datum}&afspraak_id=eq.${f.dataset.id}`);
       vel.close(); meld('Weer zoals normaal'); return route();
+    }
+    if (el.dataset.doe === 'kopieer') {
+      // Zelfde formulier, maar opslaan maakt een nieuwe afspraak.
+      const f = el.closest('form');
+      f.dataset.id = ''; f.dataset.kopie = '1';
+      f.querySelector('#velKop').textContent = 'Afspraak kopiëren';
+      f.querySelectorAll('[data-doe="afspraakweg"], [data-doe="stopvanaf"]').forEach((b) => b.remove());
+      f.querySelector('[data-fotos]')?.remove();
+      el.closest('.knoppen').remove();
+      f.herhaling.value = 'geen'; f.herhaling.dispatchEvent(new Event('change', { bubbles: true }));
+      const uitleg = document.createElement('p'); uitleg.className = 'voorstel';
+      uitleg.textContent = 'Kies de nieuwe datum en tik op Opslaan. Je kunt ook nog iets anders aanpassen. Foto\'s gaan niet mee.';
+      f.querySelector('#velKop').after(uitleg);
+      f.datum.closest('label').firstChild.textContent = 'Datum';
+      f.datum.value = ''; f.datum.focus();
+      try { f.datum.showPicker(); } catch { /* niet overal */ }
+      return;
     }
     if (el.dataset.doe === 'stopvanaf') {
       if (!confirm('Deze afspraak stoppen vanaf ' + dagNaam(el.dataset.vanaf) + '? Eerdere keren blijven staan.')) return;
