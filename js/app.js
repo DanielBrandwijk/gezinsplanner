@@ -194,10 +194,13 @@ const SOORTTEKEN = { gewoon: '📅', spelen: '🧸', medisch: '✚', visite: '�
 const catTeken = (c) => (c === 'medisch' ? '<span class="cat med" aria-label="Medisch">✚</span>' : c === 'belangrijk' ? '<span class="cat bel" aria-label="Belangrijk">★</span>' : '');
 const soortenVoor = (wie) => {
   if (wie === 'gezin') return ['gewoon', 'visite', 'belangrijk', 'medisch'];
+  if (wie === 'kinderen') return ['spelen', 'gewoon', 'medisch', 'belangrijk'];
   const p = pers(wie);
   return p && p.soort === 'kind' ? ['spelen', 'gewoon', 'medisch', 'belangrijk'] : ['gewoon', 'medisch', 'visite', 'belangrijk'];
 };
 const gezinsleden = () => personen.filter((p) => p.actief && (p.soort === 'ouder' || p.soort === 'kind'));
+const kinderen = () => personen.filter((p) => p.actief && p.soort === 'kind');
+const metEn = (namen) => (namen.length > 1 ? namen.slice(0, -1).join(', ') + ' en ' + namen[namen.length - 1] : namen[0] || '');
 
 // Stap 1 van een nieuwe afspraak: voor wie? Of een voorstel uit geplakte tekst.
 function nieuwVel(d) {
@@ -205,6 +208,7 @@ function nieuwVel(d) {
       <h2 id="velKop">Nieuwe afspraak</h2>
       <p class="stapvraag">Voor wie is het?</p>
       <div class="kiesgrid">${gezinsleden().map((p) => `<button type="button" class="kiesgroot" data-stapwie="${p.id}" data-datum="${d}">${rondje(p.id)}<span>${esc(p.naam)}</span></button>`).join('')}
+        ${kinderen().length > 1 ? `<button type="button" class="kiesgroot" data-stapwie="kinderen" data-datum="${d}"><span class="duo" aria-hidden="true">${kinderen().map((p) => rondje(p.id)).join('')}</span><span>${esc(metEn(kinderen().map((p) => p.naam)))}</span></button>` : ''}
         <button type="button" class="kiesgroot" data-stapwie="gezin" data-datum="${d}"><span class="p eten" aria-hidden="true">👪</span><span>Hele gezin</span></button></div>
       <details class="uitklap"><summary>Voorstel uit een mail of bericht</summary>
         <div class="veld"><label for="plakTekst">Plak hier de tekst</label>
@@ -217,10 +221,10 @@ function nieuwVel(d) {
 
 // Stap 2: wat voor afspraak? Bij een kind staat spelen bovenaan.
 function soortVel(d, wie) {
-  const wieNaam = wie === 'gezin' ? 'Hele gezin' : naam(wie);
+  const wieNaam = wie === 'gezin' ? 'Hele gezin' : wie === 'kinderen' ? metEn(kinderen().map((p) => p.naam)) : naam(wie);
   openVel(`<div class="stappen">
       <h2 id="velKop">Nieuwe afspraak</h2>
-      <p class="stapvraag">${wie === 'gezin' ? '' : rondje(wie, 'klein')}${esc(wieNaam)}: wat voor afspraak?</p>
+      <p class="stapvraag">${wie === 'gezin' || wie === 'kinderen' ? '' : rondje(wie, 'klein')}${esc(wieNaam)}: wat voor afspraak?</p>
       <div class="kiesgrid">${soortenVoor(wie).map((k) => `<button type="button" class="kiesgroot soort-${k}" data-stapsoort="${k}" data-wie="${wie}" data-datum="${d}"><span class="p eten" aria-hidden="true">${SOORTTEKEN[k]}</span><span>${CATEGORIE[k]}</span></button>`).join('')}</div>
       <div class="knoppen"><button type="button" class="knop licht" data-nieuw="" data-datum="${d}">Terug</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
     </div>`);
@@ -1086,15 +1090,16 @@ async function afspraakVel(id, d, start = {}) {
   const kan = id && a.herhaling !== 'geen' && d && d > a.datum;
   // Nieuw spelen of visite: de titel maken we zelf uit 'met wie' en de richting.
   const sv = !id && !start.voorstel && !start.gv && (a.categorie === 'spelen' || a.categorie === 'visite') ? a.categorie : '';
-  const kind = sv === 'spelen' ? pers(a.personen[0]) : null;
+  const spelers = sv === 'spelen' ? a.personen.map(pers).filter((p) => p && p.soort === 'kind') : [];
+  const kind = spelers.length ? { naam: metEn(spelers.map((p) => p.naam)), meer: spelers.length > 1 } : null;
   const heleDag = id ? !a.begin_tijd && !a.eind_tijd && !a.vertrek : ((a.categorie === 'belangrijk' || start.gv) && !a.begin_tijd);
   const meerOpen = !!(a.notitie || a.link || (a.keuzes && a.keuzes.length) || start.voorstel);
   const wieGaanBlok = `<fieldset><legend>Wie gaan er?</legend><div class="keuzes">${personen.filter((p) => p.actief).map((p) => `<label><input type="checkbox" name="personen" value="${p.id}" ${a.personen.includes(p.id) ? 'checked' : ''}><span>${rondje(p.id, 'klein')}${esc(p.naam)}</span></label>`).join('')}</div></fieldset>`;
-  const kopTekst = id ? 'Afspraak wijzigen' : `${SOORTTEKEN[a.categorie] || ''} ${CATEGORIE[a.categorie] || 'Afspraak'}${a.personen.length === 1 ? ': ' + esc(naam(a.personen[0])) : heleGezin(a.personen) ? ': hele gezin' : ''}`;
+  const kopTekst = id ? 'Afspraak wijzigen' : `${SOORTTEKEN[a.categorie] || ''} ${CATEGORIE[a.categorie] || 'Afspraak'}${a.personen.length === 1 ? ': ' + esc(naam(a.personen[0])) : heleGezin(a.personen) ? ': hele gezin' : a.personen.length > 1 ? ': ' + esc(metEn(a.personen.map(naam))) : ''}`;
   const vrienden = sv ? await api.haal('gp_vrienden', 'select=naam,plek&order=gebruikt_op.desc&limit=80').catch(() => []) : [];
   vel.dataset.vrienden = JSON.stringify(vrienden);
   const svBlok = sv ? `<fieldset><legend>${sv === 'spelen' ? 'Waar spelen?' : 'Wie gaat waarheen?'}</legend><div class="keuzes">
-        ${radio('richting', 'gaat', true, sv === 'spelen' ? `${esc(kind ? kind.naam : 'Kind')} gaat ergens spelen` : 'Wij gaan op visite')}
+        ${radio('richting', 'gaat', true, sv === 'spelen' ? `${esc(kind ? kind.naam : 'Kind')} ${kind && kind.meer ? 'gaan' : 'gaat'} ergens spelen` : 'Wij gaan op visite')}
         ${radio('richting', 'komt', false, sv === 'spelen' ? `Er komt iemand bij ons spelen` : 'Er komt iemand bij ons')}</div></fieldset>
       <label class="veld">${sv === 'spelen' ? 'Met wie?' : 'Wie?'}<input name="bijwie" maxlength="60" autocomplete="off" list="vriendenlijst" placeholder="${sv === 'spelen' ? 'Naam van het vriendje' : 'Bijvoorbeeld opa en oma'}"></label>
       <datalist id="vriendenlijst">${vrienden.map((v) => `<option value="${esc(v.naam)}"></option>`).join('')}</datalist>
@@ -1571,7 +1576,7 @@ document.addEventListener('click', async (e) => {
     if (el.dataset.stapwie) return soortVel(el.dataset.datum, el.dataset.stapwie);
     if (el.dataset.stapsoort) {
       const wie = el.dataset.wie;
-      const ids = wie === 'gezin' ? gezinsleden().map((p) => p.id) : [wie];
+      const ids = wie === 'gezin' ? gezinsleden().map((p) => p.id) : wie === 'kinderen' ? kinderen().map((p) => p.id) : [wie];
       return await afspraakVel(null, el.dataset.datum, { categorie: el.dataset.stapsoort, personen: ids });
     }
     if (el.dataset.doe === 'etenweek') return etenWeekVel();
