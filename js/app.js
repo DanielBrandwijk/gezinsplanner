@@ -686,40 +686,83 @@ function oppasTekst(alles) {
   return `Hoi ${wie}!\n\nOp deze dagen ${werkers.length ? (werkers.length > 1 ? 'werken' : 'werkt') + ' ' + werkers.join(' en ') + ' en ' : ''}zouden we heel graag oppas hebben:\n${regels.join('\n')}\n\nKunnen jullie laten weten of dat lukt? Dank jullie wel!`;
 }
 
-/* ---------- Boodschappen ---------- */
+/* ---------- Boodschappen: dezelfde lijst als in Koopje (kp_lijst) ---------- */
+const KOOPJE = 'https://danielbrandwijk.github.io/koopje/';
+const WINKELS = { albert_heijn: 'AH', jumbo: 'Jumbo', dirk: 'Dirk', aldi: 'Aldi' };
+const platTekst = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const euro = (n) => '€\u00a0' + Number(n).toFixed(2).replace('.', ',');
 // 'melk, brood en kaas' (getypt of ingesproken) wordt drie boodschappen.
 const splitsBoodschappen = (t) => String(t || '').split(/\s*(?:[,;\n]|\s+en\s+|\s+plus\s+)\s*/i)
   .map((x) => x.trim().replace(/[.!?]+$/, '')).filter(Boolean)
-  .map((x) => (x.charAt(0).toUpperCase() + x.slice(1)).slice(0, 80));
-const boodRegel = (x) => `<div class="bood${x.klaar ? ' klaar' : ''}">
-    <button type="button" class="boodknop" data-bood="${x.id}" aria-pressed="${x.klaar}"><span class="vinkje" aria-hidden="true">${x.klaar ? '✓' : ''}</span><span class="boodtekst">${esc(x.tekst)}</span></button>
-    ${x.klaar ? '' : `<button type="button" class="boodweg" data-boodweg="${x.id}" aria-label="${esc(x.tekst)} weghalen">✕</button>`}</div>`;
+  .map((x) => (x.charAt(0).toUpperCase() + x.slice(1)).slice(0, 120));
+function boodRegel(x) {
+  const actie = x.aanbieding && x.prijs !== null
+    ? `<a class="boodactie" href="${KOOPJE}#/lijst" target="_blank" rel="noopener">🏷 ${WINKELS[x.winkel] || ''} ${euro(x.prijs)}${x.normaal_prijs && Number(x.normaal_prijs) > Number(x.prijs) ? ` <s>${euro(x.normaal_prijs)}</s>` : ''}${x.actie_tekst ? ' · ' + esc(x.actie_tekst) : ''}</a>` : '';
+  return `<div class="bood${x.afgevinkt ? ' klaar' : ''}">
+    <button type="button" class="boodknop" data-bood="${x.id}" aria-pressed="${x.afgevinkt}"><span class="vinkje" aria-hidden="true">${x.afgevinkt ? '✓' : ''}</span><span class="boodtekst">${x.aantal > 1 ? `<b>${x.aantal}×</b> ` : ''}${esc(x.tekst)}</span></button>
+    ${x.afgevinkt ? '' : `<button type="button" class="boodweg" data-boodweg="${x.id}" aria-label="${esc(x.tekst)} weghalen">✕</button>`}</div>${actie ? `<div class="boodsub">${actie}</div>` : ''}`;
+}
 async function boodschappenScherm() {
   const nr = schermNr;
   scherm.innerHTML = '<h1 style="margin-bottom:1rem">Boodschappen</h1><p class="leegte">Even laden…</p>';
-  const lijst = await api.haal('gp_boodschappen', 'select=id,tekst,klaar&order=gemaakt_op.asc&limit=300');
+  const lijst = await api.haal('kp_lijst', 'select=id,tekst,aantal,winkel,aanbieding,actie_tekst,prijs,normaal_prijs,afgevinkt,product_id&klaar=eq.false&order=gemaakt_op.asc&limit=300');
   if (nr !== schermNr) return;
-  const open = lijst.filter((x) => !x.klaar);
-  const mandje = lijst.filter((x) => x.klaar);
-  scherm.innerHTML = `<h1 style="margin-bottom:1rem">Boodschappen</h1>
+  const open = lijst.filter((x) => !x.afgevinkt);
+  const mandje = lijst.filter((x) => x.afgevinkt);
+  const acties = open.filter((x) => x.aanbieding).length;
+  scherm.innerHTML = `<div class="kopregel"><h1>Boodschappen</h1><a class="knop licht klein" href="${KOOPJE}" target="_blank" rel="noopener">Koopje ↗</a></div>
     <form class="snel" data-form="boodschap"><label class="verborgen" for="snelBood">Nieuwe boodschappen</label>
       <input id="snelBood" name="tekst" required maxlength="400" placeholder="Bijvoorbeeld melk, brood en kaas" autocomplete="off" enterkeyhint="done">
       ${kanDicteren ? '<button type="button" class="mic" data-dicteer="snelBood" aria-pressed="false" aria-label="Inspreken"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : ''}
       <button class="knop" aria-label="Toevoegen">+</button></form>
-    ${kanDicteren ? '<p class="klein" style="margin-top:-8px">Tik op de microfoon en zeg bijvoorbeeld: melk, brood en kaas. Dat worden drie boodschappen.</p>' : ''}
+    <p class="klein" style="margin-top:-8px">Dezelfde lijst als in Koopje.${kanDicteren ? ' Tik op de microfoon en zeg bijvoorbeeld: melk, brood en kaas.' : ''}${acties ? ` ${acties} in de aanbieding 🏷` : ''}</p>
     ${open.length ? `<div class="kaart">${open.map(boodRegel).join('')}</div>` : '<p class="leegte">De lijst is leeg.</p>'}
     ${mandje.length ? `<h2>In het mandje (${mandje.length})</h2><div class="kaart">${mandje.map(boodRegel).join('')}</div>
       <button type="button" class="knop licht breed" data-doe="mandjeleeg">Mandje leegmaken</button>` : ''}`;
   scherm.dataset.bood = JSON.stringify(lijst);
 }
+// Bekend product uit Koopje? Dan met de beste lopende aanbieding, net als in Koopje zelf.
+async function koopjeGegevens() {
+  const [producten, kandidaten, inst] = await Promise.all([
+    api.haal('kp_producten', 'select=id,naam,variant,categorie,normale_prijs,hoeveelheid&actief=is.true'),
+    api.rpc('kp_kandidaten', { alleen_goed: true }).catch(() => []),
+    api.haal('kp_instellingen', 'select=sleutel,waarde').catch(() => [])
+  ]);
+  const k = inst.find((r) => r.sleutel === 'kaarten');
+  return { producten, kandidaten, kaarten: k && Array.isArray(k.waarde) ? k.waarde : [] };
+}
+function koopjeRij(tekst, g) {
+  const t = platTekst(tekst);
+  const p = g.producten.find((x) => platTekst(x.naam + (x.variant ? ' ' + x.variant : '')) === t) || g.producten.find((x) => platTekst(x.naam) === t);
+  if (!p) return { tekst, winkel: 'albert_heijn', categorie: 'overig', aantal: 1 };
+  const v = vandaag();
+  const kaartOk = (a) => !a.kaart || g.kaarten.some((k) => a.kaart.toLowerCase().includes(String(k).toLowerCase()));
+  const a = g.kandidaten
+    .filter((x) => x.product_id === p.id && x.keuze === 'goed' && x.status === 'active' && (!x.geldig_van || x.geldig_van <= v) && kaartOk(x))
+    .sort((x, y) => (x.per_eenheid ?? 1e9) - (y.per_eenheid ?? 1e9))[0];
+  const goed = a && (a.korting_pct === null || a.korting_pct > 0) ? a : null;
+  const normaal = goed && goed.vergelijk === 'eenheid' && goed.normaal !== null && goed.hoeveelheid ? Math.round(Number(goed.normaal) * Number(goed.hoeveelheid) * 100) / 100 : p.normale_prijs;
+  return {
+    product_id: p.id, tekst: (p.naam + (p.variant ? ' ' + p.variant : '')).slice(0, 120), categorie: p.categorie,
+    winkel: goed ? goed.winkel : 'albert_heijn', aantal: goed ? Math.max(1, Math.min(99, goed.aantal_nodig || 1)) : 1,
+    aanbieding: goed ? goed.aanbieding : null, actie_tekst: goed && goed.actie_tekst ? goed.actie_tekst.slice(0, 100) : null,
+    prijs: goed ? Math.round(Number(goed.per_stuk) * 100) / 100 : p.normale_prijs, normaal_prijs: normaal ?? null
+  };
+}
 async function bewaarBoodschappen(f) {
-  const bestaand = new Set(JSON.parse(scherm.dataset.bood || '[]').filter((x) => !x.klaar).map((x) => x.tekst.toLowerCase()));
-  const nieuw = [...new Set(splitsBoodschappen(f.tekst.value))].filter((t) => !bestaand.has(t.toLowerCase()));
-  const terug = JSON.parse(scherm.dataset.bood || '[]').filter((x) => x.klaar && nieuw.some((t) => t.toLowerCase() === x.tekst.toLowerCase()));
+  const lijst = JSON.parse(scherm.dataset.bood || '[]');
+  const zelfde = (x, t) => platTekst(x.tekst) === platTekst(t);
+  const nieuw = [...new Map(splitsBoodschappen(f.tekst.value).map((t) => [platTekst(t), t])).values()]
+    .filter((t) => !lijst.some((x) => !x.afgevinkt && zelfde(x, t)));
   // Wat al in het mandje lag, komt terug op de lijst in plaats van dubbel.
-  if (terug.length) await api.wijzig('gp_boodschappen', `id=in.(${terug.map((x) => x.id).join(',')})`, { klaar: false, klaar_op: null });
-  const rest = nieuw.filter((t) => !terug.some((x) => x.tekst.toLowerCase() === t.toLowerCase()));
-  if (rest.length) await api.voegToe('gp_boodschappen', rest.map((tekst) => ({ tekst })));
+  const terug = lijst.filter((x) => x.afgevinkt && nieuw.some((t) => zelfde(x, t)));
+  if (terug.length) await api.wijzig('kp_lijst', `id=in.(${terug.map((x) => x.id).join(',')})`, { afgevinkt: false, afgevinkt_op: null, afgevinkt_door: null });
+  const rest = nieuw.filter((t) => !terug.some((x) => zelfde(x, t)));
+  if (rest.length) {
+    const g = await koopjeGegevens().catch(() => ({ producten: [], kandidaten: [], kaarten: [] }));
+    const rijen = rest.map((t) => koopjeRij(t, g)).filter((r) => !lijst.some((x) => !x.afgevinkt && r.product_id && x.product_id === r.product_id));
+    if (rijen.length) await api.voegToe('kp_lijst', rijen);
+  }
   return nieuw.length;
 }
 
@@ -1280,6 +1323,7 @@ async function bewaarPersoon(f) {
 function buitenScherm(html) {
   tabs.hidden = true;
   naarInstellingen.hidden = true;
+  document.getElementById('naarLocatie').hidden = true;
   scherm.innerHTML = `<div class="welkom"><img src="icons/icon-192.png" alt="" width="88" height="88">${html}</div>`;
 }
 
@@ -1299,9 +1343,27 @@ function geenToegang() {
 }
 
 /* ---------- Navigatie ---------- */
+// Knop bovenin: opent de locatie-app (alleen op Android, die app bestaat alleen daar).
+function zetLocatieKnop() {
+  const knop = document.getElementById('naarLocatie');
+  const ander = personen.find((p) => p.soort === 'ouder' && p.user_id && p.user_id !== api.mijnId());
+  knop.hidden = !/Android/i.test(navigator.userAgent) || !ander;
+  if (knop.hidden) return;
+  const terug = location.origin + location.pathname + '?locatie=nee';
+  knop.href = `intent://open#Intent;scheme=locatie-brandwijk;package=nl.brandwijk.locatie;S.browser_fallback_url=${encodeURIComponent(terug)};end`;
+  knop.setAttribute('aria-label', `Waar is ${ander.naam}? Opent de locatie-app`);
+  knop.title = `Waar is ${ander.naam}?`;
+}
+if (new URLSearchParams(location.search).get('locatie') === 'nee') {
+  history.replaceState(null, '', location.pathname + location.hash);
+  setTimeout(() => meld('De locatie-app opent niet. Open hem één keer zelf en tik op Bijwerken, of installeer hem opnieuw.', true), 800);
+}
+
+/* ---------- Navigatie (tabs) ---------- */
 function toonTabs(huidig) {
   tabs.hidden = false;
   naarInstellingen.hidden = false;
+  zetLocatieKnop();
   const actief = huidig === '' ? 'dag' : huidig;
   tabs.innerHTML = ['dag', 'week', 'todo', 'lijst', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(k)}<span>${PAGINAS[k].naam}${k === 'dag' ? '<span class="teller" id="teller" hidden></span>' : ''}</span></a>`).join('');
   telNieuws();
@@ -1546,12 +1608,13 @@ document.addEventListener('click', async (e) => {
       rij.classList.toggle('klaar', klaar);
       el.querySelector('.vinkje').textContent = klaar ? '✓' : '';
       el.setAttribute('aria-pressed', String(klaar));
-      try { await api.wijzig('gp_boodschappen', 'id=eq.' + el.dataset.bood, { klaar, klaar_op: klaar ? new Date().toISOString() : null }); }
+      try { await api.wijzig('kp_lijst', 'id=eq.' + el.dataset.bood, { afgevinkt: klaar, afgevinkt_op: klaar ? new Date().toISOString() : null, afgevinkt_door: klaar ? api.mijnId() : null, gewijzigd_door: api.mijnId(), gewijzigd_op: new Date().toISOString() }); }
       catch (e) { rij.classList.toggle('klaar', !klaar); throw e; }
       return;
     }
-    if (el.dataset.boodweg) { await api.verwijder('gp_boodschappen', 'id=eq.' + el.dataset.boodweg); return route(); }
-    if (el.dataset.doe === 'mandjeleeg') { await api.verwijderStil('gp_boodschappen', 'klaar=is.true'); meld('Mandje leeggemaakt'); return route(); }
+    if (el.dataset.boodweg) { await api.verwijder('kp_lijst', 'id=eq.' + el.dataset.boodweg); return route(); }
+    // Net als 'Opruimen' in Koopje: afgevinkte regels blijven bewaard voor 'Bespaard'.
+    if (el.dataset.doe === 'mandjeleeg') { await api.wijzig('kp_lijst', 'afgevinkt=eq.true&klaar=eq.false', { klaar: true }); meld('Mandje leeggemaakt'); return route(); }
     if (el.dataset.doe === 'ideenieuw') return ideeVel(scherm.dataset.datum || vandaag());
     if (el.dataset.doe === 'ideedoen') {
       await api.wijzig('gp_afspraken', 'id=eq.' + el.dataset.id, { idee: false });
