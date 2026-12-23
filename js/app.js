@@ -632,6 +632,7 @@ async function instellingenScherm() {
       ${personen.map((p) => `<button class="persoon" data-persoon="${p.id}">${rondje(p.id)}<span><b>${esc(p.naam)}</b><small>${SOORTEN[p.soort] || 'Samen brengen of halen'}${p.actief ? '' : ', verborgen'}${p.user_id ? ', heeft een account' : ''}</small></span></button>`).join('')}
       <button class="knop licht breed" data-persoon="">Persoon toevoegen</button>
     </section>
+    <section class="kaart vol"><h2>Meldingen op deze telefoon</h2><div id="meldVak"><p class="klein">Even kijken…</p></div></section>
     <section class="kaart vol"><h2>Weergave</h2><p class="klein">Automatisch volgt de instelling van je telefoon.</p>
       <div class="themakeuze" role="group" aria-label="Weergave">${[['', 'Automatisch'], ['licht', 'Licht'], ['donker', 'Donker']].map(([k, l]) => `<button type="button" data-thema="${k}" aria-pressed="${(lees('thema') || '') === k}">${l}</button>`).join('')}</div></section>
     <section class="kaart vol"><h2>Google Agenda</h2><p class="klein">Afspraken met het vinkje <b>Ook in Google Agenda</b> verschijnen in je eigen Google Agenda, alleen om te lezen. Wijzigen doe je hier.</p>
@@ -644,6 +645,7 @@ async function instellingenScherm() {
     <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
       <button class="knop licht" data-doe="uitloggen">Uitloggen</button></section>
     ${installeer ? '<button class="knop breed" data-doe="installeer">Zet de planner op je telefoon</button>' : ''}`;
+  toonMeldingen().catch(() => { const v = document.getElementById('meldVak'); if (v) v.innerHTML = '<p class="klein">Kon de meldingen niet laden.</p>'; });
   toonBronnen().catch(() => { const v = document.getElementById('bronVak'); if (v) v.innerHTML = '<p class="klein">Kon de agenda\'s niet laden.</p>'; });
 }
 
@@ -756,6 +758,72 @@ async function bewaarIdee(f) {
 const isWerkTitel = (t) => /\b(thuis)?werk(en|t|dag)?\b/i.test(t || '');
 const gvBalk = (n) => (n ? `<a class="nieuw gvbalk" href="#/google"><b>📅 ${n} voorstel${n === 1 ? '' : 'len'} uit Google Agenda</b><span>Bekijken ›</span></a>` : '');
 const klokVan = (iso) => new Date(iso).toLocaleString('nl-NL', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
+/* ---------- Meldingen via de browser (Web Push) ---------- */
+const kanMelden = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const MELDSOORTEN = [['avond', 'Elke avond om half acht: wat er morgen is'], ['nieuws', 'Als de ander iets verandert'], ['week', 'Zondagavond om zeven uur: de komende week']];
+const sleutelBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+async function mijnAbonnement() {
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+async function bewaarAbonnement(sub) {
+  const j = sub.toJSON();
+  return api.bewaarRij('gp_webpush', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, 'endpoint');
+}
+async function toonMeldingen() {
+  const vak = document.getElementById('meldVak');
+  if (!vak) return;
+  if (!kanMelden) { vak.innerHTML = '<p class="klein">Deze browser kan geen meldingen tonen. Open de planner in Chrome.</p>'; return; }
+  if (Notification.permission === 'denied') {
+    vak.innerHTML = '<p class="klein">Meldingen zijn geblokkeerd voor de planner. Zet ze aan via het slotje naast het adres in Chrome (of lang drukken op het app-icoon, App-info, Meldingen) en ververs daarna deze pagina.</p>';
+    return;
+  }
+  const sub = await mijnAbonnement();
+  let rij = null;
+  if (sub) {
+    rij = (await api.haal('gp_webpush', 'select=id,avond,nieuws,week&endpoint=eq.' + encodeURIComponent(sub.endpoint)))[0];
+    if (!rij) rij = await bewaarAbonnement(sub); // bijvoorbeeld na opnieuw inloggen
+  }
+  if (!document.getElementById('meldVak')) return;
+  vak.innerHTML = rij
+    ? `<p class="klein">Meldingen staan aan op deze telefoon. Kies welke je wilt krijgen:</p>
+      ${MELDSOORTEN.map(([k, l]) => `<label class="veld vink"><input type="checkbox" data-webpref="${k}" ${rij[k] ? 'checked' : ''}>${l}</label>`).join('')}
+      <div class="knoppen"><button type="button" class="knop licht" data-doe="meldtest">Testmelding sturen</button><button type="button" class="knop licht" data-doe="melduit">Meldingen uitzetten</button></div>
+      <p class="klein">Heb je de app <b>Planner widget</b> nog? Die stuurt je nu geen meldingen meer, dus je kunt hem verwijderen als je de widget op je beginscherm niet gebruikt.</p>`
+    : `<p class="klein">Krijg een melding als de ander iets verandert, elke avond wat er morgen is en op zondag de komende week. Hiervoor heb je geen aparte app nodig.</p>
+      <button type="button" class="knop breed" data-doe="meldaan">Meldingen aanzetten</button>`;
+  vak.dataset.endpoint = sub ? sub.endpoint : '';
+}
+async function meldingenAan() {
+  const toestemming = await Notification.requestPermission();
+  if (toestemming !== 'granted') { meld('Zonder toestemming kan de planner geen meldingen sturen', true); return toonMeldingen(); }
+  const { publiek } = await api.functie('gezin-web', { vraag: 'sleutel' });
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: sleutelBytes(publiek) });
+  await bewaarAbonnement(sub);
+  await api.functie('gezin-web', { vraag: 'test', endpoint: sub.endpoint });
+  meld('Meldingen staan aan');
+  return toonMeldingen();
+}
+async function meldingenUit() {
+  const sub = await mijnAbonnement();
+  if (sub) {
+    await api.verwijderStil('gp_webpush', 'endpoint=eq.' + encodeURIComponent(sub.endpoint));
+    await sub.unsubscribe();
+  }
+  meld('Meldingen staan uit');
+  return toonMeldingen();
+}
+document.addEventListener('change', async (e) => {
+  const k = e.target.dataset && e.target.dataset.webpref;
+  if (!k) return;
+  const endpoint = document.getElementById('meldVak')?.dataset.endpoint;
+  if (!endpoint) return;
+  try { await api.wijzig('gp_webpush', 'endpoint=eq.' + encodeURIComponent(endpoint), { [k]: e.target.checked }); }
+  catch (fout) { e.target.checked = !e.target.checked; meld('Opslaan lukte niet', true); }
+});
 
 async function toonBronnen() {
   const [bronnen, negeer] = await Promise.all([
@@ -1352,7 +1420,10 @@ document.addEventListener('click', async (e) => {
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
     if (el.dataset.doe === 'opnieuw') return start();
-    if (el.dataset.doe === 'uitloggen') { await api.uitloggen(); bewaar('kopie', null); return inlogScherm(); }
+    if (el.dataset.doe === 'meldaan') { el.disabled = true; try { return await meldingenAan(); } finally { el.disabled = false; } }
+    if (el.dataset.doe === 'melduit') return meldingenUit();
+    if (el.dataset.doe === 'meldtest') { const sub = await mijnAbonnement(); const r = await api.functie('gezin-web', { vraag: 'test', endpoint: sub?.endpoint }); return meld(r.verstuurd ? 'Testmelding verstuurd' : 'Versturen lukte niet', !r.verstuurd); }
+    if (el.dataset.doe === 'uitloggen') { try { const sub = kanMelden && await mijnAbonnement(); if (sub) { await api.verwijderStil('gp_webpush', 'endpoint=eq.' + encodeURIComponent(sub.endpoint)); await sub.unsubscribe(); } } catch (e) { /* toch uitloggen */ } await api.uitloggen(); bewaar('kopie', null); return inlogScherm(); }
     if (el.dataset.doe === 'installeer') { installeer.prompt(); installeer = null; return; }
     if (el.dataset.doe === 'normaal') {
       const f = el.closest('form');

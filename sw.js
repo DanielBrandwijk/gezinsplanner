@@ -1,5 +1,5 @@
 // Zorgt dat de app installeerbaar is en ook zonder internet opent.
-const CACHE = 'gezinsplanner-v21';
+const CACHE = 'gezinsplanner-v22';
 const BESTANDEN = [
   './', './index.html', './styles.css', './config.js', './manifest.webmanifest',
   './js/app.js', './js/api.js', './js/hulp.js', './js/lezen.js', './js/thema.js',
@@ -34,5 +34,35 @@ self.addEventListener('fetch', (e) => {
     return (await cache.match(req, { ignoreSearch: true }))
       || (req.mode === 'navigate' ? await cache.match('./index.html') : null)
       || net;
+  })());
+});
+
+// Meldingen van de planner (gestuurd door de server via Web Push).
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { tekst: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titel || 'Gezinsplanner', {
+    body: d.tekst || '',
+    icon: './icons/icon-192.png',
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    data: { url: d.url || './' }
+  }));
+});
+
+// Tik op een melding: open de planner op de juiste dag of week.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const doel = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
+  e.waitUntil((async () => {
+    const vensters = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const v of vensters) {
+      if (v.url.startsWith(self.registration.scope)) {
+        await v.focus();
+        try { await v.navigate(doel); } catch (err) { v.postMessage({ naar: doel }); }
+        return;
+      }
+    }
+    return self.clients.openWindow(doel);
   })());
 });
