@@ -370,3 +370,11 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .balkknoppen { display: flex; gap: 8px; align-items: center; }
 .balkknoppen .knop-rond { margin-right: 0; } .balkknoppen .knop-rond:last-child { margin-right: -10px; }
 .duo { display: inline-flex; } .duo > * + * { margin-left: -8px; }
+
+/* Zoeken en eten op de boodschappenlijst */
+.zoekregel { display: block; min-height: 48px; padding: 10px 0; color: inherit; text-decoration: none; border-top: 1px solid var(--lijn); }
+.zoekregel:first-child { border-top: 0; }
+.zoekregel small { display: block; color: var(--zacht); overflow-wrap: anywhere; }
+.gerecht legend small { font-weight: 400; color: var(--zacht); }
+.ingr { margin-bottom: 8px; }
+.ingr input:not(:checked) + span { text-decoration: line-through; color: var(--zacht); }

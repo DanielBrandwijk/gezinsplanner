@@ -72,7 +72,7 @@ export function dicteer(knop, veld) {
   const begin = veld.value ? veld.value.replace(/\s*$/, veld.value.trim() ? ' ' : '') : '';
   const max = veld.maxLength > 0 ? veld.maxLength : 4000;
   let vast = '';
-  const zet = (tekst) => { veld.value = (begin + tekst).slice(0, max); };
+  const zet = (tekst) => { veld.value = (begin + tekst).slice(0, max); veld.dispatchEvent(new Event('input', { bubbles: true })); };
   r.onresult = (e) => {
     let tussen = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
