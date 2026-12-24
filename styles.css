@@ -241,6 +241,7 @@ body.keukenmodus main { max-width: none; padding: 20px 24px; }
 .uitklap[open] > summary::before { transform: rotate(90deg); }
 .uitklap > summary small { font-weight: 400; color: var(--zacht); }
 .uitklap[open] { padding-bottom: 12px; }
+.voorstel p { margin: 0 0 8px; }
 .voorstel { padding: 10px 12px; background: var(--tint); border-radius: 10px; }
 form:has(input[name="heledag"]:checked) .tijden { display: none; }
 form:has(input[name="richting"][value="komt"]:checked) .alleen-gaat { display: none; }

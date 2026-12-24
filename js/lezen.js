@@ -1,17 +1,17 @@
 // Maakt van een mail of bericht een voorstel voor een afspraak. Zonder AI: patronen voor datum, tijd, plek en soort.
 // Alles blijft op de telefoon. Het is een voorstel; de gebruiker kijkt het na.
 
-const MAANDEN = {
+export const MAANDEN = {
   jan: 1, januari: 1, feb: 2, febr: 2, februari: 2, mrt: 3, maart: 3, apr: 4, april: 4, mei: 5,
   jun: 6, juni: 6, jul: 7, juli: 7, aug: 8, augustus: 8, sep: 9, sept: 9, september: 9,
   okt: 10, oktober: 10, nov: 11, november: 11, dec: 12, december: 12
 };
-const DAGEN = { maandag: 1, dinsdag: 2, woensdag: 3, donderdag: 4, vrijdag: 5, zaterdag: 6, zondag: 7 };
+export const DAGEN = { maandag: 1, dinsdag: 2, woensdag: 3, donderdag: 4, vrijdag: 5, zaterdag: 6, zondag: 7 };
 
-const MEDISCH = /\b(huisarts|tandarts|mondhygi[eë]nist|orthodontist|ziekenhuis|poli(kliniek)?|fysio(therapeut|therapie)?|kinderarts|oogarts|dokter|apotheek|logopedi[ es]|bloedafname|vaccinatie|prik|consultatiebureau|jeugdarts|ggd|kno-arts|dermatoloog|psycholoog|specialist)\b/i;
-const BELANGRIJK = /\b(verjaardag|jarig|deadline|uiterlijk|inleveren|studiedag|rapport|vrij van school)\b/i;
-const SPELEN = /\b(spelen|speelafspraak|komt (bij ons )?spelen)\b/i;
-const VISITE = /\b(visite|op bezoek|komen (eten|logeren)|langskomen)\b/i;
+export const MEDISCH = /\b(huisarts|tandarts|mondhygi[eë]nist|orthodontist|ziekenhuis|poli(kliniek)?|fysio(therapeut|therapie)?|kinderarts|oogarts|dokter|apotheek|logopedi[ es]|bloedafname|vaccinatie|prik|consultatiebureau|jeugdarts|ggd|kno-arts|dermatoloog|psycholoog|specialist)\b/i;
+export const BELANGRIJK = /\b(verjaardag|jarig|deadline|uiterlijk|inleveren|studiedag|rapport|vrij van school)\b/i;
+export const SPELEN = /\b(spelen|speelafspraak|komt (bij ons )?spelen)\b/i;
+export const VISITE = /\b(visite|op bezoek|komen (eten|logeren)|langskomen)\b/i;
 const PLEKWOORD = /\b(praktijk|ziekenhuis|kliniek|centrum|school|sporthal|zwembad|gymzaal|apotheek|locatie|zaal|kerk|bibliotheek|straat|laan|weg|plein|dijk|kade)\b/i;
 
 const twee = (n) => String(n).padStart(2, '0');

@@ -1,6 +1,7 @@
 // Gezinsplanner: schermen en navigatie.
 import * as api from './api.js';
 import { leesAfspraak } from './lezen.js';
+import { leesDictaat } from './dictaat.js';
 import { verklein, kanDicteren, dicteer, stopDicteren, esc, meld, lees, bewaar, vandaag, isDatum, plus, weekdag, maandagVan, WEEKDAGEN, dagNaam, kortNaam, maandKort, weeknr, tijd, groot } from './hulp.js';
 
 const scherm = document.getElementById('scherm');
@@ -208,7 +209,8 @@ const metEn = (namen) => (namen.length > 1 ? namen.slice(0, -1).join(', ') + ' e
 function nieuwVel(d) {
   openVel(`<div class="stappen">
       <h2 id="velKop">Nieuwe afspraak</h2>
-      <p class="stapvraag">Voor wie is het?</p>
+      <button type="button" class="knop breed" data-doe="inspreken" data-datum="${d}">🎤 Afspraak inspreken</button>
+      <p class="stapvraag">Of kies: voor wie is het?</p>
       <div class="kiesgrid">${gezinsleden().map((p) => `<button type="button" class="kiesgroot" data-stapwie="${p.id}" data-datum="${d}">${rondje(p.id)}<span>${esc(p.naam)}</span></button>`).join('')}
         ${kinderen().length > 1 ? `<button type="button" class="kiesgroot" data-stapwie="kinderen" data-datum="${d}"><span class="duo" aria-hidden="true">${kinderen().map((p) => rondje(p.id)).join('')}</span><span>${esc(metEn(kinderen().map((p) => p.naam)))}</span></button>` : ''}
         <button type="button" class="kiesgroot" data-stapwie="gezin" data-datum="${d}"><span class="p eten" aria-hidden="true">👪</span><span>Hele gezin</span></button></div>
@@ -288,7 +290,7 @@ async function dagScherm([d]) {
     + taakRegel('eten', per.eten, werker)
     + ideeenBlok(ideeen)
     + (mijnTodos.length ? `<h2>To-do</h2><div class="kaart">${mijnTodos.map(todoRegel).join('')}</div>` : '')
-    + `<div class="toevoegen"><button data-nieuw="">+ Afspraak</button>${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button><button data-doe="ideenieuw">💡 Idee</button></div>`
+    + `<div class="toevoegen"><button data-nieuw="">+ Afspraak</button><button data-doe="inspreken" data-datum="${d}">🎤 Inspreken</button>${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button><button data-doe="ideenieuw">💡 Idee</button></div>`
     + standRegel(oud);
   scherm.dataset.datum = d;
   scherm.dataset.rijen = JSON.stringify(per);
@@ -1198,7 +1200,7 @@ async function afspraakVel(id, d, start = {}) {
   const spelers = sv === 'spelen' ? a.personen.map(pers).filter((p) => p && p.soort === 'kind') : [];
   const kind = spelers.length ? { naam: metEn(spelers.map((p) => p.naam)), meer: spelers.length > 1 } : null;
   const heleDag = id ? !a.begin_tijd && !a.eind_tijd && !a.vertrek : ((a.categorie === 'belangrijk' || start.gv) && !a.begin_tijd);
-  const meerOpen = !!(a.notitie || a.link || (a.keuzes && a.keuzes.length) || start.voorstel);
+  const meerOpen = !!(a.notitie || a.link || (a.keuzes && a.keuzes.length) || (start.voorstel && !start.dictaat));
   const wieGaanBlok = `<fieldset><legend>Wie gaan er?</legend><div class="keuzes">${personen.filter((p) => p.actief).map((p) => `<label><input type="checkbox" name="personen" value="${p.id}" ${a.personen.includes(p.id) ? 'checked' : ''}><span>${rondje(p.id, 'klein')}${esc(p.naam)}</span></label>`).join('')}</div></fieldset>`;
   const kopTekst = id ? 'Afspraak wijzigen' : `${SOORTTEKEN[a.categorie] || ''} ${CATEGORIE[a.categorie] || 'Afspraak'}${a.personen.length === 1 ? ': ' + esc(naam(a.personen[0])) : heleGezin(a.personen) ? ': hele gezin' : a.personen.length > 1 ? ': ' + esc(metEn(a.personen.map(naam))) : ''}`;
   const vrienden = sv ? await api.haal('gp_vrienden', 'select=naam,plek&order=gebruikt_op.desc&limit=80').catch(() => []) : [];
@@ -1211,7 +1213,9 @@ async function afspraakVel(id, d, start = {}) {
       ${sv === 'spelen' ? `<label class="veld alleen-gaat">Adres of plek<input name="plek" maxlength="120" autocomplete="off" placeholder="Wordt onthouden voor de volgende keer"></label>` : ''}` : '';
   openVel(`<form data-form="afspraak" data-id="${id || ''}" data-gv="${start.gv || ''}" data-sv="${sv}" data-kind="${kind ? esc(kind.naam) : ''}">
       <h2 id="velKop">${kopTekst}</h2>
-      ${start.voorstel ? '<p class="voorstel">Voorstel uit de tekst. Kijk het even na; de hele tekst staat bij de notities.</p>' : ''}
+      ${start.dictaat ? `<div class="voorstel"><p>Je zei: “${esc(start.dictaat)}”</p>${start.mist.length ? `<p><b>Niet gehoord: ${esc(metEn(start.mist))}.</b> Vul dat hieronder zelf in.</p>` : '<p>Kijk het even na en tik op Opslaan.</p>'}
+        <button type="button" class="knop licht" data-doe="dictaatweer" data-zin="${esc(start.dictaat)}" data-datum="${start.basisDag}">Zin aanpassen</button></div>` : ''}
+      ${start.voorstel && !start.dictaat ? '<p class="voorstel">Voorstel uit de tekst. Kijk het even na; de hele tekst staat bij de notities.</p>' : ''}
       ${start.gv ? '<p class="voorstel">Uit Google Agenda. Kijk het even na en vul aan wie er brengt of haalt.</p>' : ''}
       ${id || start.voorstel || start.gv ? `<fieldset><legend>Soort</legend><div class="keuzes">${Object.entries(CATEGORIE).map(([k, l]) => radio('categorie', k, a.categorie === k, SOORTTEKEN[k] + ' ' + l)).join('')}</div></fieldset>` : `<input type="hidden" name="categorie" value="${a.categorie}">`}
       ${svBlok}
@@ -1528,6 +1532,30 @@ async function start() {
   if (stuk) voorstelVel(stuk.tekst, stuk.onderwerp, vandaag()).catch(toonFout);
 }
 
+// Een afspraak in één zin vertellen; daarna volgt een voorstel om na te kijken.
+function inspreekVel(d, zin = '') {
+  openVel(`<div class="stappen">
+      <h2 id="velKop">Afspraak inspreken</h2>
+      <div class="veld"><label for="dictaat">Vertel in één zin wat, wie, wanneer en hoe laat</label>
+        <div class="metmic"><textarea id="dictaat" rows="5" maxlength="600">${esc(zin)}</textarea>
+        ${kanDicteren ? '<button type="button" class="mic" data-dicteer="dictaat" aria-pressed="false" aria-label="Inspreken"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : ''}</div>
+        <small>${kanDicteren ? 'Tik op de microfoon om nog iets toe te voegen. ' : 'Gebruik de microfoon op je toetsenbord, of typ de zin. '}Bijvoorbeeld: 'Dinsdag om half vier tandarts voor ${esc(kinderen()[0]?.naam || 'mij')}, ik breng'.</small></div>
+      <div class="knoppen"><button type="button" class="knop" data-doe="dictaatvoorstel" data-datum="${d}">Voorstel maken</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
+    </div>`);
+  const knop = vel.querySelector('.mic');
+  if (knop && !zin) dicteer(knop, vel.querySelector('#dictaat'));
+}
+async function dictaatVoorstel(zin, d) {
+  const ik = (personen.find((p) => p.user_id === api.mijnId()) || {}).id;
+  const { voorstel, vriend, mist } = leesDictaat(zin, { personen, ikId: ik, basis: d });
+  if (vriend) {
+    // Adres van een bekend vriendje staat al in de planner.
+    const [v] = await api.haal('gp_vrienden', 'select=plek&naam=ilike.' + encodeURIComponent(vriend)).catch(() => []);
+    if (v && v.plek) voorstel.plek = v.plek;
+  }
+  return afspraakVel(null, d, { ...voorstel, voorstel: true, dictaat: zin, mist, basisDag: d });
+}
+
 // Voorstel uit tekst (geplakt of gedeeld vanuit een andere app).
 async function voorstelVel(tekst, onderwerp, d) {
   const v = leesAfspraak(tekst, onderwerp, personen);
@@ -1787,6 +1815,14 @@ document.addEventListener('click', async (e) => {
       const inp = document.querySelector('#agendaVak input');
       try { await navigator.clipboard.writeText(inp.value); meld('Gekopieerd'); } catch (e) { inp.select(); }
       return;
+    }
+    if (el.dataset.doe === 'inspreken') return inspreekVel(el.dataset.datum);
+    if (el.dataset.doe === 'dictaatweer') return inspreekVel(el.dataset.datum, el.dataset.zin);
+    if (el.dataset.doe === 'dictaatvoorstel') {
+      const zin = vel.querySelector('#dictaat').value.trim();
+      if (!zin) return meld('Spreek eerst een zin in.', true);
+      stopDicteren();
+      return await dictaatVoorstel(zin, el.dataset.datum);
     }
     if (el.dataset.doe === 'plakvoorstel') {
       const tekst = vel.querySelector('#plakTekst').value.trim();
