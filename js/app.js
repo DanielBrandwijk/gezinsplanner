@@ -67,9 +67,10 @@ function achtergrond(p) {
   const o = personen.filter((x) => x.soort === 'ouder' && x.actief).slice(0, 2).map((x) => x.kleur);
   return o.length === 2 ? `linear-gradient(135deg, ${o[0]} 50%, ${o[1]} 50%)` : p.kleur;
 }
-// 'X brengt' maar 'X en Y brengen'.
+// 'X brengt' maar 'X en Y brengen', ook bij één naam voor twee mensen ('Opa en oma').
 const MEERVOUD = { brengt: 'brengen', haalt: 'halen', doet: 'doen', werkt: 'werken', past: 'passen' };
-const vervoeg = (id, zin) => (samen(id) ? zin.replace(/^(\S+)/, (w) => MEERVOUD[w] || w) : zin);
+const meervoud = (id) => samen(id) || / en /.test(naam(id));
+const vervoeg = (id, zin) => (meervoud(id) ? zin.replace(/\S+/g, (w) => MEERVOUD[w] || w) : zin);
 const kiesbaar = (zonderSamen = false) => personen.filter((p) => p.actief && p.soort !== 'kind' && !(zonderSamen && p.soort === 'samen'));
 
 async function laadPersonen() {
@@ -105,18 +106,26 @@ async function haalNieuws() {
   const tot = gezien ? gezien.tot : new Date(Date.now() - 7 * 864e5).toISOString();
   return api.haal('gp_nieuws', `select=*&door=neq.${api.mijnId()}&wanneer=gt.${encodeURIComponent(tot)}&order=wanneer.desc&limit=40`);
 }
+// Stand van het nieuws; het dagscherm haalt hem mee op, andere schermen hooguit één keer per minuut.
+let nieuws = { items: [], op: 0 };
+function toonTeller() {
+  const n = nieuws.items.length;
+  const el = document.getElementById('teller');
+  if (el) { el.textContent = n > 9 ? '9+' : String(n); el.hidden = !n; el.setAttribute('aria-label', n + ' nieuw'); }
+}
 async function telNieuws() {
-  try {
-    const n = (await haalNieuws()).length;
-    const el = document.getElementById('teller');
-    if (el) { el.textContent = n > 9 ? '9+' : String(n); el.hidden = !n; el.setAttribute('aria-label', n + ' nieuw'); }
-  } catch (e) { /* geen verbinding: geen teller */ }
+  if (Date.now() - nieuws.op > 60000) {
+    try { nieuws = { items: await haalNieuws(), op: Date.now() }; } catch (e) { /* geen verbinding: oude teller */ }
+  }
+  toonTeller();
 }
 const doorNaam = (uid) => { const p = personen.find((x) => x.user_id === uid); return p ? p.naam : 'De ander'; };
-function nieuwsKaart(items) {
-  if (!items.length) return '';
+function nieuwsVel() {
+  const items = nieuws.items;
+  if (!items.length) return;
   const regels = items.slice(0, 12).map((n) => `<a class="nieuwregel" href="#/dag/${n.datum || vandaag()}"><span>${esc(n.tekst)}</span><small>${esc(doorNaam(n.door))}, ${new Date(n.wanneer).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></a>`).join('');
-  return `<section class="nieuw" aria-label="Nieuw"><div class="nieuwkop"><b>Nieuw (${items.length})</b><button class="knop licht" data-doe="gezien" data-tot="${esc(items[0].wanneer)}">Gezien</button></div>${regels}${items.length > 12 ? `<p class="klein">En nog ${items.length - 12} meer.</p>` : ''}</section>`;
+  openVel(`<h2 id="velKop">Nieuw sinds je laatste keer</h2>${regels}${items.length > 12 ? `<p class="klein">En nog ${items.length - 12} meer.</p>` : ''}
+    <div class="knoppen"><button type="button" class="knop" data-doe="gezien" data-tot="${esc(items[0].wanneer)}">Gezien</button><button type="button" class="knop licht" data-doe="sluit">Sluiten</button></div>`);
 }
 
 /* ---------- To-do ---------- */
@@ -219,8 +228,16 @@ function nieuwVel(d) {
           <textarea id="plakTekst" rows="6" maxlength="4000" placeholder="Bijvoorbeeld de mail van de tandarts"></textarea>
           <small>Datum, tijd, plek en soort worden eruit gehaald. Je kunt alles daarna nakijken. Tip: kies in een mail of bericht 'Delen' en dan Gezinsplanner.</small></div>
         <button type="button" class="knop breed" data-doe="plakvoorstel" data-datum="${d}">Voorstel maken</button></details>
+      ${ietsAnders(d)}
       <div class="knoppen"><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
     </div>`);
+}
+// Vanaf het dagscherm: ook een werkdag, een idee of een schooltaak die op deze dag nog niet is ingevuld.
+function ietsAnders(d) {
+  if (scherm.dataset.datum !== d) return '';
+  const per = JSON.parse(scherm.dataset.rijen || '{}');
+  const taken = ['oppas', ...SCHOOL].filter((t) => !per[t] && !('geenSchool' in scherm.dataset && SCHOOL.includes(t)));
+  return `<p class="stapvraag">Of iets anders</p><div class="toevoegen"><button type="button" data-werk="">Werkdag</button><button type="button" data-doe="ideenieuw">Idee</button>${taken.map((t) => `<button type="button" data-doe="taaknieuw" data-soort="${t}">${TAKEN[t].naam}</button>`).join('')}</div>`;
 }
 
 // Stap 2: wat voor afspraak? Bij een kind staat spelen bovenaan.
@@ -247,9 +264,55 @@ function details(a) {
 }
 
 /* ---------- Dag ---------- */
+// Eén verzoek levert twee weken. Zo staat een andere dag meteen in beeld en werkt het ook zonder internet.
+let dagen = lees('dagen', {});
+let ander = null; // waar de ander is: alleen in het geheugen, niet bewaren op de telefoon
+let voorstellen = 0;
+let dagHtml = '';
+async function haalDagen(d) {
+  const van = plus(d, -7);
+  const tot = plus(d, 7);
+  const r = await api.rpc('gp_dagen', { van, tot });
+  const op = Date.now();
+  const open = r.todo;
+  for (let x = van; x <= tot; x = plus(x, 1)) {
+    const van1 = (lijst) => lijst.filter((y) => y.datum === x);
+    dagen[x] = { op, rijen: van1(r.overzicht), afs: van1(r.agenda), ideeen: van1(r.ideeen), oppasOk: van1(r.oppas_ok), todos: open.filter((t) => t.datum === x || (x === vandaag() && t.datum < x)) };
+  }
+  Object.keys(dagen).sort((a, b) => dagen[b].op - dagen[a].op || a.localeCompare(b)).slice(45).forEach((k) => delete dagen[k]);
+  bewaar('dagen', dagen);
+  ander = r.ander ? { ...r.ander, op } : null;
+  voorstellen = r.voorstellen;
+  nieuws = { items: r.nieuws, op };
+}
+const klokMetDag = (moment) => { const t = new Date(moment); return (t.toDateString() === new Date().toDateString() ? '' : t.toLocaleDateString('nl-NL', { weekday: 'short' }) + ' ') + t.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }); };
+
 async function dagScherm([d]) {
   if (!isDatum(d)) d = vandaag();
   const nr = schermNr;
+  const eerst = dagen[d];
+  if (eerst) tekenDag(d, eerst);
+  else scherm.innerHTML = dagKop(d) + '<p class="leegte">Even laden…</p>';
+  zetStand(eerst ? 'bijwerken…' : '');
+  try {
+    await haalDagen(d);
+  } catch (e) {
+    if (e.uitgelogd || !eerst) throw e;
+    if (nr !== schermNr) return;
+    if (!nieuws.op) { nieuws.op = 1; tekenDag(d, eerst); }
+    zetStand(`${e.offline ? 'geen verbinding' : 'bijwerken lukte niet'}, stand van ${klokMetDag(eerst.op)}`);
+    return;
+  }
+  toonTeller();
+  if (nr !== schermNr) return;
+  tekenDag(d, dagen[d]);
+  zetStand('');
+}
+function zetStand(tekst) {
+  const el = document.getElementById('dagstand');
+  if (el) el.textContent = tekst;
+}
+function dagKop(d) {
   const v = vandaag();
   const sub = d === v ? 'Vandaag' : d === plus(v, 1) ? 'Morgen' : d === plus(v, -1) ? 'Gisteren' : '';
   const strook = [-3, -2, -1, 0, 1, 2, 3].map((i) => {
@@ -257,45 +320,51 @@ async function dagScherm([d]) {
     const dt = new Date(x + 'T12:00');
     return `<a class="dagje${i === 0 ? ' gekozen' : ''}${x === v ? ' vandaag' : ''}" href="#/dag/${x}" ${i === 0 ? 'aria-current="date"' : ''} aria-label="${esc(dagNaam(x))}">${dt.toLocaleDateString('nl-NL', { weekday: 'short' }).replace('.', '')}<b>${dt.getDate()}</b></a>`;
   }).join('');
-  const kop = `<div class="dagkop">
-      <div class="dagtitel"><small>${sub || '&nbsp;'}</small><h1>${esc(groot(dagNaam(d)))}</h1></div>
+  return `<div class="dagkop" data-dag="${d}">
+      <div class="dagtitel"><small>${sub}<span id="dagstand" role="status"></span>&nbsp;</small><h1>${esc(groot(dagNaam(d)))}</h1></div>
       ${d === v ? '' : '<a class="naarvandaag" href="#/dag"><span aria-hidden="true">↩</span>Vandaag</a>'}
     </div>
     <nav class="strook" aria-label="Andere dag"><a class="blader" href="#/dag/${plus(d, -7)}" aria-label="Week terug">‹</a>${strook}<a class="blader" href="#/dag/${plus(d, 7)}" aria-label="Week verder">›</a></nav>`;
-  scherm.innerHTML = kop + '<p class="leegte">Even laden…</p>';
-  const [{ rijen, oud }, { rijen: afs }, nieuws, todos, gv, ideeen, oppasOk] = await Promise.all([
-    overzicht(d, d), agenda(d, d),
-    haalNieuws().catch(() => []),
-    api.haal('gp_todo', `select=*&klaar=is.false&datum=lte.${d}&order=datum.asc`).catch(() => []),
-    api.haal('gp_gvoorstellen', 'select=id&status=in.(nieuw,gewijzigd)&limit=99').catch(() => []),
-    haalIdeeen(d, d),
-    api.haal('gp_oppas_ok', `select=datum,wie_id&datum=eq.${d}`).catch(() => [])
-  ]);
-  if (nr !== schermNr) return;
-  const mijnTodos = todos.filter((t) => t.datum === d || (d === v && t.datum < v));
-
+}
+// Alleen bij vandaag: waar de ander is, wat er nieuw is en wat er uit Google Agenda klaarstaat.
+function meldRij() {
+  // Net geopend en nog geen antwoord: houd de plek vrij, zodat de dag straks niet verspringt onder je vinger.
+  if (!nieuws.op) return '<div class="meldrij"></div>';
+  const p = personen.find((x) => x.soort === 'ouder' && x.user_id && x.user_id !== api.mijnId());
+  const delen = [
+    ander && p && Date.now() - ander.op < 15 * 60000 ? `<span class="waar">${rondje(p.id, 'klein')}<span><b>${esc(p.naam)}:</b> ${esc(ander.plek === 'Thuis' ? 'thuis' : ander.plek)} sinds ${klokMetDag(ander.sinds)}</span></span>` : '',
+    nieuws.items.length ? `<button type="button" data-doe="nieuws">${nieuws.items.length} nieuw</button>` : '',
+    voorstellen ? `<a href="#/google" aria-label="${voorstellen} voorstel${voorstellen === 1 ? '' : 'len'} uit Google Agenda">${voorstellen} uit Google</a>` : ''
+  ].filter(Boolean);
+  return delen.length ? `<div class="meldrij">${delen.join('')}</div>` : '';
+}
+function tekenDag(d, { rijen, afs, ideeen, oppasOk, todos }) {
   const werk = rijen.filter((r) => r.taak === 'werk');
   const vrij = rijen.find((r) => r.taak === 'vrij');
   const per = Object.fromEntries(rijen.filter((r) => r.taak !== 'werk' && r.taak !== 'vrij').map((r) => [r.taak, r]));
-  const werker = werk.length ? naam(werk[0].wie_id) : '';
-  const ontbreekt = VOLGORDE.filter((t) => !per[t] && t !== 'eten' && !(vrij && SCHOOL.includes(t)));
-
-  scherm.innerHTML = kop
-    + nieuwsKaart(nieuws)
-    + gvBalk(gv.length)
+  const letop = botsingen(afs);
+  const metLetop = afs.map((a) => ({ ...a, letop: letop.get(a.afspraak_id) }));
+  const op = per.oppas && !per.oppas.vervalt ? per.oppas : null;
+  const opLabel = op ? taakLabel(op) : '';
+  const html = dagKop(d)
+    + (d === vandaag() ? meldRij() : '')
     + (vrij ? `<div class="band vrij"><span aria-hidden="true">☀</span><span><b>${esc(vrij.tekst)}</b> · geen school</span></div>` : '')
-    + werk.map((w) => `<button class="band" data-werk="${w.wie_id}" style="--k:${kleurVan(w.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(w.wie_id))} werkt</b> · ${(DAGDEEL[w.tekst] || '').toLowerCase()}</span></button>`).join('')
-    + (per.oppas && !per.oppas.vervalt ? `<button class="band" data-taak="oppas" style="--k:${kleurVan(per.oppas.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(per.oppas.wie_id))} ${pastOp(per.oppas.wie_id)}</b>${taakLabel(per.oppas, werker) ? ' ' + taakLabel(per.oppas, werker) : ''}${isOppas(per.oppas.wie_id) ? (oppasOk.some((x) => x.wie_id === per.oppas.wie_id) ? ' <span class="ok">✓ bevestigd</span>' : ' <span class="let">nog niet bevestigd</span>') : ''}</span></button>` : '')
-    + (() => { const b = botsingen(afs); afs.forEach((a) => { a.letop = b.get(a.afspraak_id); }); return tijdlijn(per, afs, werker); })()
-    + taakRegel('eten', per.eten, werker)
-    + ideeenBlok(ideeen)
-    + (mijnTodos.length ? `<h2>To-do</h2><div class="kaart">${mijnTodos.map(todoRegel).join('')}</div>` : '')
-    + `<div class="toevoegen"><button data-nieuw="">+ Afspraak</button><button data-doe="inspreken" data-datum="${d}">🎤 Inspreken</button>${ontbreekt.map((t) => `<button data-taak="${t}">+ ${TAKEN[t].naam}</button>`).join('')}<button data-werk="">+ Werkdag</button><button data-doe="ideenieuw">💡 Idee</button></div>`
-    + standRegel(oud);
+    + werk.map((w) => `<button class="band" data-werk="${w.wie_id}" style="--k:${kleurVan(w.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(w.wie_id))} ${vervoeg(w.wie_id, 'werkt')}</b> · ${(DAGDEEL[w.tekst] || '').toLowerCase()}</span></button>`).join('')
+    + (op ? `<button class="band" data-taak="oppas" style="--k:${kleurVan(op.wie_id)}"><span class="stip" aria-hidden="true"></span><span><b>${esc(naam(op.wie_id))} ${pastOp(op.wie_id)}</b>${opLabel ? ' ' + opLabel : ''}${isOppas(op.wie_id) ? (oppasOk.some((x) => x.wie_id === op.wie_id) ? ' <span class="ok">✓ bevestigd</span>' : ' <span class="let">nog niet bevestigd</span>') : ''}</span></button>` : '')
+    + tijdlijn(per, metLetop)
+    + etenRegel(per.eten)
+    + (todos.length ? `<h2>To-do</h2><div class="kaart">${todos.map(todoRegel).join('')}</div>` : '')
+    + ideeenBlok(ideeen);
+  const stond = scherm.querySelector('.dagkop[data-dag]')?.dataset.dag;
+  // Niets veranderd: laat het scherm met rust.
+  if (stond !== d || html !== dagHtml) scherm.innerHTML = html;
+  dagHtml = html;
+  if (stond !== d) window.scrollTo(0, 0);
   scherm.dataset.datum = d;
+  if (vrij) scherm.dataset.geenSchool = '1'; else delete scherm.dataset.geenSchool;
   scherm.dataset.rijen = JSON.stringify(per);
-  scherm.dataset.afs = JSON.stringify(afs);
-  scherm.dataset.todo = JSON.stringify(mijnTodos);
+  scherm.dataset.afs = JSON.stringify(metLetop);
+  scherm.dataset.todo = JSON.stringify(todos);
 }
 
 // Meerdaags: 'dag 2 van 3'. Leeg bij een gewone afspraak.
@@ -303,10 +372,8 @@ const dagVan = (a) => (a.dagen > 1 ? ` (dag ${a.dag_nr}/${a.dagen})` : '');
 const meerdaagsRegel = (a) => (a.dagen > 1 ? `Dag ${a.dag_nr} van ${a.dagen} · t/m ${esc(kortNaam(a.laatste_dag))}` : '');
 const kleurVan = (id, mengen = false) => (pers(id) ? (mengen ? achtergrond(pers(id)) : pers(id).kleur) : '#8a7f74');
 
-function taakLabel(r, werker) {
+function taakLabel(r) {
   if (r.waarschuwing) return `<span class="let let-fout">${r.taak === 'oppas' ? esc(naam(r.wie_id)) + ' is niet ingesteld' : samen(r.wie_id) ? 'een van beiden werkt dan' : esc(naam(r.wie_id)) + ' werkt dan'}</span>`;
-  if (r.bron === 'werk' && r.vervalt) return `<span class="let">vervalt, ${esc(werker)} werkt</span>`;
-  if (r.bron === 'werk') return `<span class="let">omdat ${esc(werker)} werkt</span>`;
   if (r.bron === 'uitzondering') return `<span class="let">${r.vervalt ? 'vervalt deze keer' : 'anders dan normaal'}</span>`;
   return '';
 }
@@ -319,12 +386,12 @@ function punt({ tijd: t = '', weg = false, kleur = '#c9bfb3', klasse = '', inhou
   return `<li class="tl${klasse ? ' ' + klasse : ''}"><span class="tl-t">${weg ? '<small>weg</small>' : ''}${t}</span><span class="tl-stip" style="--k:${kleur}" aria-hidden="true"></span>${inhoud}</li>`;
 }
 
-function tijdlijn(per, afs, werker) {
+function tijdlijn(per, afs) {
   const items = [];
   for (const t of ['brengen', 'overblijf', 'halen']) {
     const r = per[t];
     if (!r) continue;
-    const label = taakLabel(r, werker);
+    const label = taakLabel(r);
     const kop = r.vervalt ? `${SCHOOLZIN[t][1]}: niemand` : `${esc(naam(r.wie_id))} ${vervoeg(r.wie_id, SCHOOLZIN[t][0])}`;
     items.push({
       sort: tijd(r.tijd) || STANDAARDTIJD[t],
@@ -335,7 +402,7 @@ function tijdlijn(per, afs, werker) {
   for (const a of afs) {
     const laatsteDag = a.dagen > 1 && a.dag_nr === a.dagen && a.eind_tijd;
     const hele = !a.begin_tijd && !a.vertrek && !laatsteDag;
-    const kleur = a.categorie === 'medisch' ? '#c4453b' : kleurVan(a.brengt_id || a.haalt_id || a.personen[0]);
+    const kleur = kleurVan(a.brengt_id || a.haalt_id || a.personen[0]);
     const label = laatsteDag ? '<small>tot</small>' + tijd(a.eind_tijd) : hele ? (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>') : tijd(a.vertrek || a.begin_tijd);
     items.push({
       sort: laatsteDag ? tijd(a.eind_tijd) : hele ? '00:00' : tijd(a.vertrek || a.begin_tijd),
@@ -349,20 +416,10 @@ function tijdlijn(per, afs, werker) {
   return `<ol class="tijdlijn">${items.map((x) => x.html).join('')}</ol>`;
 }
 
-function taakRegel(t, r, werker) {
-  if (t === 'eten') {
-    const leeg = !r || r.vervalt || !r.tekst;
-    const anders = r && r.bron === 'uitzondering' && !leeg ? ' <span class="let">anders dan normaal</span>' : '';
-    return `<button class="etenvak${leeg ? ' leeg' : ''}" data-taak="eten"><span aria-hidden="true">🍲</span><span>${leeg ? 'Eten: nog niet ingevuld' : 'Vanavond: <b>' + esc(r.tekst) + '</b>'}${anders}</span></button>`;
-  }
-  let label = '';
-  if (r.waarschuwing) label = `<span class="let let-fout">${esc(naam(r.wie_id))} ${r.taak === 'oppas' ? 'is niet ingesteld' : 'werkt dan'}</span>`;
-  else if (r.bron === 'werk' && r.vervalt) label = `<span class="let">vervalt, ${esc(werker)} werkt</span>`;
-  else if (r.bron === 'werk') label = `<span class="let">omdat ${esc(werker)} werkt</span>`;
-  else if (r.bron === 'uitzondering') label = `<span class="let">${r.vervalt ? 'vervalt deze keer' : 'anders dan normaal'}</span>`;
-  const wie = r.vervalt ? '<span class="p niets" aria-hidden="true">–</span>' : rondje(r.wie_id);
-  const wieTekst = r.vervalt ? 'Niemand' : esc(naam(r.wie_id));
-  return `<button class="taak${r.vervalt ? ' uit' : ''}" data-taak="${t}">${wie}<span><b>${TAKEN[t].naam}</b><small>${wieTekst}</small>${label ? `<small>${label}</small>` : ''}</span><span class="t">${r.vervalt ? '' : tijd(r.tijd)}</span></button>`;
+function etenRegel(r) {
+  const leeg = !r || r.vervalt || !r.tekst;
+  const anders = r && r.bron === 'uitzondering' && !leeg ? ' <span class="let">anders dan normaal</span>' : '';
+  return `<button class="etenvak${leeg ? ' leeg' : ''}" data-taak="eten"><span aria-hidden="true">🍲</span><span>${leeg ? 'Eten: nog niet ingevuld' : 'Vanavond: <b>' + esc(r.tekst) + '</b>'}${anders}</span></button>`;
 }
 
 const HERHALING = { geen: 'Eén keer', week: 'Elke week', '2weken': 'Om de week', maand: 'Elke maand', jaar: 'Elk jaar' };
@@ -379,13 +436,20 @@ function vervoer(wie, anders, waarschuwing, woord) {
   return `<span class="vv">${rond}${wie ? esc(naam(wie)) : 'Niemand'} ${vervoeg(wie, woord)}${anders ? ' <span class="let">deze keer</span>' : ''}${waarschuwing ? ` <span class="let let-fout">${samen(wie) ? 'een van beiden werkt' : 'werkt'} dan</span>` : ''}</span>`;
 }
 
+function vervoerRegel(a) {
+  const zelfde = a.brengt_id && a.brengt_id === a.haalt_id && !!a.brengt_anders === !!a.haalt_anders && !!a.waarschuwing_brengen === !!a.waarschuwing_halen;
+  const delen = zelfde ? [vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt en haalt')]
+    : [vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].filter(Boolean);
+  return delen.length ? `<span class="vervoer">${delen.join('')}</span>` : '';
+}
+
 // Keuzevak: elke keer kies je één van de opties; niets gekozen = het gaat niet door.
 function keuzeRegel(a) {
   const knoppen = [...a.keuzes, ''].map((k) => `<button type="button" class="kies" data-kies="${esc(k)}" data-id="${a.afspraak_id}" aria-pressed="${(a.keuze || '') === k}">${k ? esc(k) : 'Niet'}</button>`).join('');
   const gekozen = !!a.keuze;
   return `<div class="tl-kaart keuzevak${gekozen ? '' : ' stil'}">
       <span><b>${esc(a.titel)}${gekozen ? ': ' + esc(a.keuze) : ''}</b><small>${gekozen ? [tijdvak(a), a.meenemen ? '🎒 ' + esc(a.meenemen) : '', a.notitie ? esc(a.notitie) : ''].filter(Boolean).join(' · ') : 'Niets gekozen, dus niet'}</small>
-        ${gekozen && (a.brengt_id || a.haalt_id) ? `<small><span class="vervoer">${[vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].join('')}</span></small>` : ''}
+        ${gekozen && (a.brengt_id || a.haalt_id) ? `<small>${vervoerRegel(a)}</small>` : ''}
         <span class="kiesrij" role="group" aria-label="${esc(a.titel)}">${knoppen}</span></span>
       <button type="button" class="meer" data-keer="${a.afspraak_id}" aria-label="Meer aanpassen">⋯</button>
     </div>`;
@@ -429,14 +493,13 @@ function botsingen(afs) {
 
 function afspraakKaart(a) {
   if (a.keuzes && a.keuzes.length) return keuzeRegel(a);
-  const plek = a.plek ? esc(a.plek) + (a.plek_anders ? ' <span class="let">deze keer</span>' : '') : (a.plek_wisselt ? '<span class="let let-fout">plek nog invullen</span>' : '');
-  const vv = [vervoer(a.brengt_id, a.brengt_anders, a.waarschuwing_brengen, 'brengt'), vervoer(a.haalt_id, a.haalt_anders, a.waarschuwing_halen, 'haalt')].filter(Boolean);
+  const plek = a.plek ? esc(a.plek) + (a.plek_anders ? ' <span class="let">deze keer</span>' : '') : (a.plek_wisselt ? '<span class="let">plek nog invullen</span>' : '');
   const regels = [
-    (a.letop || []).map((t) => `<span class="let let-fout">${esc(t)}</span>`).join(' '),
+    (a.letop || []).map((t) => `<span class="let">${esc(t)}</span>`).join(' '),
     meerdaagsRegel(a),
     [a.vertrek && a.begin_tijd ? 'begint ' + tijd(a.begin_tijd) + (a.eind_tijd && !(a.dagen > 1) ? ', tot ' + tijd(a.eind_tijd) : '') : a.eind_tijd && !(a.dagen > 1) ? 'tot ' + tijd(a.eind_tijd) : '', plek].filter(Boolean).join(' · '),
     a.personen.length ? wieGaan(a.personen) : '',
-    vv.length ? `<span class="vervoer">${vv.join('')}</span>` : '',
+    vervoerRegel(a),
     a.meenemen ? '🎒 ' + esc(a.meenemen) : '',
     [a.notitie ? esc(a.notitie.length > 90 ? a.notitie.slice(0, 90) + '…' : a.notitie) : '', a.bijlagen ? `📎 ${a.bijlagen}` : '', a.link ? '🔗 bericht' : ''].filter(Boolean).join(' · ')
   ].filter(Boolean);
@@ -467,7 +530,7 @@ function keukenDag(d, titel, rijen, afs, todos) {
   const regels = ['oppas', 'brengen', 'overblijf', 'halen'].map((t) => {
     const x = vind(t);
     if (!x || x.vervalt) return '';
-    return `<div class="kk-rij">${rondje(x.wie_id)}<span>${TAKEN[t].naam}${x.waarschuwing ? ' <span class="let let-fout">let op</span>' : ''}</span><span class="t">${tijd(x.tijd)}</span></div>`;
+    return `<div class="kk-rij">${rondje(x.wie_id)}<span>${TAKEN[t].naam}${x.waarschuwing ? ' <span class="let">let op</span>' : ''}</span><span class="t">${tijd(x.tijd)}</span></div>`;
   });
   const eten = vind('eten');
   if (eten && !eten.vervalt && eten.tekst) regels.push(`<div class="kk-rij"><span class="p eten" aria-hidden="true">🍲</span><span>${esc(eten.tekst)}</span></div>`);
@@ -562,7 +625,7 @@ async function weekScherm([d]) {
     if (eten && !eten.vervalt && eten.tekst) notities.push(esc(eten.tekst));
     afs.filter((a) => a.datum === dag && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => notities.push(`${stipjes(a.personen)}${a.categorie === 'medisch' ? '✚ ' : a.categorie === 'belangrijk' ? '★ ' : ''}${tijd(a.vertrek || a.begin_tijd)} ${esc(a.titel)}${a.keuze ? ' ' + esc(a.keuze) : ''}${dagVan(a)}${a.plek_wisselt && !a.plek ? ' (plek?)' : ''}`));
     ideeen.filter((x) => x.datum === dag).forEach((x) => notities.push(`<span class="ideetje">💡 ${esc(x.titel)}</span>`));
-    if (r.some((x) => x.waarschuwing) || afs.some((a) => a.datum === dag && (a.waarschuwing_brengen || a.waarschuwing_halen)) || botsingen(afs.filter((a) => a.datum === dag)).size) notities.push('<span class="let let-fout">let op</span>');
+    if (r.some((x) => x.waarschuwing) || afs.some((a) => a.datum === dag && (a.waarschuwing_brengen || a.waarschuwing_halen)) || botsingen(afs.filter((a) => a.datum === dag)).size) notities.push('<span class="let">let op</span>');
     dagen.push(`<a class="wd${dag === v ? ' nu' : ''}" href="#/dag/${dag}"><b>${esc(kortNaam(dag))}</b><span class="wie">${wie || `<small>${vrij ? 'Geen school' : 'Geen vaste taken'}</small>`}</span>${notities.length ? `<small>${notities.join(' · ')}</small>` : ''}</a>`);
   }
   etenWeek = [...Array(7)].map((_, i) => { const dag = plus(ma, i); const e = rijen.find((x) => x.datum === dag && x.taak === 'eten'); return { dag, tekst: e && !e.vervalt ? e.tekst || '' : '' }; });
@@ -765,7 +828,7 @@ scherm.addEventListener('input', (e) => { if (e.target.id === 'zoekVeld') { zoek
 
 /* ---------- Oppasdagen: overzicht sturen en bevestigen ---------- */
 const isOppas = (id) => !!pers(id) && !['ouder', 'samen'].includes(pers(id).soort);
-const pastOp = (id) => (/ en /.test(naam(id)) ? 'passen op' : 'past op');
+const pastOp = (id) => vervoeg(id, 'past op');
 async function oppasScherm() {
   const nr = schermNr;
   const v = vandaag();
@@ -916,7 +979,6 @@ async function bewaarIdee(f) {
 
 /* ---------- Google Agenda lezen ---------- */
 const isWerkTitel = (t) => /\b(thuis)?werk(en|t|dag)?\b/i.test(t || '');
-const gvBalk = (n) => (n ? `<a class="nieuw gvbalk" href="#/google"><b>📅 ${n} voorstel${n === 1 ? '' : 'len'} uit Google Agenda</b><span>Bekijken ›</span></a>` : '');
 const klokVan = (iso) => new Date(iso).toLocaleString('nl-NL', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
 /* ---------- Meldingen via de browser (Web Push) ---------- */
@@ -1472,6 +1534,7 @@ async function bewaarPersoon(f) {
 
 /* ---------- Inloggen ---------- */
 function buitenScherm(html) {
+  zetPlus(false);
   tabs.hidden = true;
   naarInstellingen.hidden = true;
   naarZoeken.hidden = true;
@@ -1512,6 +1575,14 @@ if (new URLSearchParams(location.search).get('locatie') === 'nee') {
 }
 
 /* ---------- Navigatie (tabs) ---------- */
+// Staat buiten #scherm, zodat hij stilstaat bij het vegen.
+const plusKnop = document.createElement('button');
+plusKnop.type = 'button'; plusKnop.className = 'plusknop'; plusKnop.dataset.nieuw = ''; plusKnop.textContent = '+ Afspraak'; plusKnop.hidden = true;
+document.body.append(plusKnop);
+function zetPlus(aan) {
+  plusKnop.hidden = !aan;
+  document.body.classList.toggle('metplus', aan);
+}
 function toonTabs(huidig) {
   tabs.hidden = false;
   naarInstellingen.hidden = false;
@@ -1519,7 +1590,7 @@ function toonTabs(huidig) {
   zetLocatieKnop();
   const actief = huidig === '' ? 'dag' : huidig;
   tabs.innerHTML = ['dag', 'week', 'todo', 'lijst', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(k)}<span>${PAGINAS[k].naam}${k === 'dag' ? '<span class="teller" id="teller" hidden></span>' : ''}</span></a>`).join('');
-  telNieuws();
+  if (actief === 'dag') toonTeller(); else telNieuws(); // het dagscherm haalt de stand zelf op
 }
 
 async function route() {
@@ -1533,12 +1604,14 @@ async function route() {
   delete scherm.dataset.afs;
   delete scherm.dataset.todo;
   delete scherm.dataset.gv;
+  delete scherm.dataset.geenSchool;
   if (!api.ingelogd()) return inlogScherm();
   const [pagina = '', ...delen] = location.hash.replace(/^#\/?/, '').split('/');
   const P = PAGINAS[pagina] || PAGINAS[''];
   scherm.dataset.pagina = pagina;
   clearInterval(keukenKlok);
   document.body.classList.toggle('keukenmodus', pagina === 'keuken');
+  zetPlus(P.maak === dagScherm);
   if (pagina === 'keuken') { tabs.hidden = true; } else { laatWakker(false); toonTabs(PAGINAS[pagina] ? pagina : ''); }
   try {
     await P.maak(delen);
@@ -1662,14 +1735,15 @@ document.addEventListener('submit', (e) => {
 
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-oppasok],[data-bood],[data-boodweg],button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
-  if (!el) return;
+  // #scherm bewaart zelf ook data-todo en dergelijke: een tik op een lege plek is geen knop.
+  if (!el || el === scherm) return;
   try {
     if (el.dataset.doe === 'sluit') return vel.close();
     if (el.dataset.doe === 'opnieuw') return start();
     if (el.dataset.doe === 'meldaan') { el.disabled = true; try { return await meldingenAan(); } finally { el.disabled = false; } }
     if (el.dataset.doe === 'melduit') return meldingenUit();
     if (el.dataset.doe === 'meldtest') { const sub = await mijnAbonnement(); const r = await api.functie('gezin-web', { vraag: 'test', endpoint: sub?.endpoint }); return meld(r.verstuurd ? 'Testmelding verstuurd' : 'Versturen lukte niet', !r.verstuurd); }
-    if (el.dataset.doe === 'uitloggen') { try { const sub = kanMelden && await mijnAbonnement(); if (sub) { await api.verwijderStil('gp_webpush', 'endpoint=eq.' + encodeURIComponent(sub.endpoint)); await sub.unsubscribe(); } } catch (e) { /* toch uitloggen */ } await api.uitloggen(); bewaar('kopie', null); return inlogScherm(); }
+    if (el.dataset.doe === 'uitloggen') { try { const sub = kanMelden && await mijnAbonnement(); if (sub) { await api.verwijderStil('gp_webpush', 'endpoint=eq.' + encodeURIComponent(sub.endpoint)); await sub.unsubscribe(); } } catch (e) { /* toch uitloggen */ } await api.uitloggen(); bewaar('kopie', null); bewaar('dagen', null); dagen = {}; ander = null; nieuws = { items: [], op: 0 }; return inlogScherm(); }
     if (el.dataset.doe === 'installeer') { installeer.prompt(); installeer = null; return; }
     if (el.dataset.doe === 'normaal') {
       const f = el.closest('form');
@@ -1728,6 +1802,8 @@ document.addEventListener('click', async (e) => {
     }
     if (el.dataset.doe === 'gezien') {
       await api.bewaarRij('gp_gezien', { user_id: api.mijnId(), tot: el.dataset.tot }, 'user_id');
+      nieuws = { items: [], op: 0 };
+      vel.close();
       return route();
     }
     if (el.dataset.vink) {
@@ -1819,6 +1895,8 @@ document.addEventListener('click', async (e) => {
     if (el.dataset.boodweg) { await api.verwijder('kp_lijst', 'id=eq.' + el.dataset.boodweg); return route(); }
     // Net als 'Opruimen' in Koopje: afgevinkte regels blijven bewaard voor 'Bespaard'.
     if (el.dataset.doe === 'mandjeleeg') { await api.wijzig('kp_lijst', 'afgevinkt=eq.true&klaar=eq.false', { klaar: true }); meld('Mandje leeggemaakt'); return route(); }
+    if (el.dataset.doe === 'nieuws') return nieuwsVel();
+    if (el.dataset.doe === 'taaknieuw') return taakVel(scherm.dataset.datum, el.dataset.soort, null);
     if (el.dataset.doe === 'ideenieuw') return ideeVel(scherm.dataset.datum || vandaag());
     if (el.dataset.doe === 'ideedoen') {
       await api.wijzig('gp_afspraken', 'id=eq.' + el.dataset.id, { idee: false });
@@ -1891,7 +1969,7 @@ document.addEventListener('click', async (e) => {
 
 // Tik naast het onderblad, of de terugknop, sluit het. Is er iets ingevuld, dan eerst vragen.
 for (const soort of ['input', 'change']) vel.addEventListener(soort, () => { velGewijzigd = true; });
-vel.addEventListener('click', (e) => { if (e.target === vel && magVelDicht()) vel.close(); });
+vel.addEventListener('click', (e) => { if ((e.target === vel && magVelDicht()) || e.target.closest('a[href^="#/"]')) vel.close(); });
 vel.addEventListener('cancel', (e) => { if (e.target === vel && !magVelDicht()) e.preventDefault(); });
 vel.addEventListener('close', () => { velGewijzigd = false; });
 vel.addEventListener('close', stopDicteren);

@@ -38,7 +38,7 @@ main { max-width: 640px; margin: 0 auto; padding: 16px 16px calc(96px + env(safe
 .kaart.vol { padding: 16px; }
 .klein { font-size: .9rem; color: var(--zacht); }
 .midden { text-align: center; }
-small { display: block; font-size: .85rem; font-weight: 400; color: var(--zacht); }
+small { display: block; font-size: .875rem; font-weight: 400; color: var(--zacht); }
 
 /* Kop met bladeren */
 .dagkop { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
@@ -62,13 +62,13 @@ small { display: block; font-size: .85rem; font-weight: 400; color: var(--zacht)
 .taak .t { font-variant-numeric: tabular-nums; color: var(--zacht); white-space: nowrap; }
 .taak.uit > span:nth-child(2) > b { color: var(--zacht); text-decoration: line-through; font-weight: 400; }
 .taak b { font-weight: 600; }
-.let { display: inline-block; margin-top: 2px; padding: 0 6px; font-size: .8rem; background: var(--let); color: var(--tekst); border-radius: 6px; }
+.let { display: inline-block; margin-top: 2px; padding: 0 6px; font-size: .875rem; background: var(--let); color: var(--tekst); border-radius: 6px; }
 .let.let-fout { background: #fbe3e1; color: #7c1a12; }
 .werk { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; margin-bottom: 14px; padding: 10px 14px; font: inherit; color: inherit; text-align: left; background: var(--tint); border: 1px solid var(--accent); border-radius: 14px; cursor: pointer; }
 .toevoegen { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .toevoegen button { min-height: 44px; padding: 0 14px; font: inherit; font-size: .9rem; color: var(--accent); background: transparent; border: 1px dashed var(--accent); border-radius: 22px; cursor: pointer; }
 .leegte { padding: 16px 0; color: var(--zacht); }
-.stand { margin: 4px 0 0; font-size: .82rem; color: var(--zacht); text-align: center; }
+.stand { margin: 4px 0 0; font-size: .875rem; color: var(--zacht); text-align: center; }
 
 /* Week */
 .wd { display: grid; grid-template-columns: 58px 1fr; gap: 4px 10px; align-items: center; width: 100%; padding: 10px 0; font: inherit; color: inherit; text-align: left; text-decoration: none; border-top: 1px solid var(--rand); }
@@ -77,7 +77,7 @@ small { display: block; font-size: .85rem; font-weight: 400; color: var(--zacht)
 .wd > b { font-size: .95rem; }
 .wd .wie { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .wd small { grid-column: 2; }
-.legenda { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; font-size: .82rem; color: var(--zacht); }
+.legenda { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; font-size: .875rem; color: var(--zacht); }
 
 /* Vast */
 .vast { width: 100%; border-collapse: collapse; }
@@ -143,10 +143,10 @@ legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 .naast { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .naast input { min-width: 0; }
 .tijdvak { display: grid; justify-items: center; width: 44px; flex: none; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--accent); }
-.tijdvak small { font-size: .72rem; font-weight: 400; }
+.tijdvak small { font-size: .875rem; font-weight: 400; }
 .vervoer { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; }
 .vv { display: inline-flex; align-items: center; gap: 4px; }
-.vv .p { width: 22px; height: 22px; font-size: .68rem; }
+.vv .p { width: 26px; height: 26px; font-size: .75rem; }
 .vink { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 .vink input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
 .keuzes input[type="checkbox"]:checked + span { background: var(--tint); border: 2px solid var(--accent); font-weight: 700; }
@@ -163,11 +163,7 @@ main > h2 { margin: 4px 0 8px; font-size: 1rem; }
 .verborgen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tabs a > span { position: relative; }
 .teller { position: absolute; top: -30px; left: 50%; margin-left: 4px; min-width: 18px; height: 18px; padding: 0 5px; font-size: .7rem; font-weight: 700; line-height: 18px; text-align: center; color: #fff; background: #c0392b; border-radius: 9px; }
-.nieuw { margin-bottom: 14px; padding: 10px 14px; background: var(--kaart); border: 2px solid var(--accent); border-radius: 14px; }
-.nieuwkop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.nieuwkop .knop { min-height: 40px; padding: 4px 14px; }
 .nieuwregel { display: block; padding: 8px 0; color: inherit; text-decoration: none; border-top: 1px solid var(--rand); }
-.nieuwkop + .nieuwregel { margin-top: 6px; }
 .cat { display: inline-block; margin-right: 6px; font-weight: 700; }
 .cat.med { color: #b3261e; }
 .cat.bel { color: #b07800; }
@@ -248,19 +244,19 @@ form:has(input[name="richting"][value="komt"]:checked) .alleen-gaat { display: n
 
 /* ===== Stijl: tijdlijn met warme kleuren ===== */
 .balk { border-bottom: 1px solid var(--rand); }
-main > h2, .sec { margin: 18px 6px 8px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--zacht); }
-.dagkop { align-items: flex-end; margin: 4px 0 10px; }
-.dagtitel small { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--zacht); }
+main > h2, .sec { margin: 18px 6px 8px; font-size: .875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--zacht); }
+.dagkop { align-items: flex-end; margin: 0 0 8px; }
+.dagtitel small { font-size: .875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--zacht); }
 .dagtitel h1 { font-size: 1.7rem; }
-.strook { display: flex; align-items: center; gap: 4px; margin: 0 -6px 14px; }
+.strook { display: flex; align-items: center; gap: 4px; margin: 0 -8px 12px; }
 .strook .blader { width: 36px; height: 52px; border: 0; background: none; box-shadow: none; color: var(--zacht); }
-.dagje { flex: 1; display: grid; justify-items: center; gap: 0; padding: 6px 0; min-height: 52px; font-size: .75rem; color: var(--zacht); text-decoration: none; border-radius: 14px; position: relative; }
+.dagje { flex: 1; display: grid; justify-items: center; gap: 0; padding: 6px 0; min-height: 52px; font-size: .875rem; color: var(--zacht); text-decoration: none; border-radius: 14px; position: relative; }
 .dagje b { font-size: 1.05rem; color: var(--tekst); }
 .dagje.gekozen { background: var(--tekst); color: var(--achter); }
 .dagje.gekozen b { color: var(--achter); }
 .dagje.vandaag::after { content: ""; position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .dagje.gekozen.vandaag::after { background: var(--achter); }
-.band { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-bottom: 8px; padding: 10px 14px; font: inherit; font-size: .95rem; text-align: left; color: color-mix(in srgb, var(--k, #8a7f74) 75%, var(--tekst)); background: color-mix(in srgb, var(--k, #8a7f74) 14%, var(--kaart)); border: 0; border-radius: 14px; cursor: pointer; }
+.band { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-bottom: 8px; padding: 10px 14px; font: inherit; font-size: .95rem; text-align: left; color: color-mix(in srgb, var(--k, #8a7f74) 45%, var(--tekst)); background: color-mix(in srgb, var(--k, #8a7f74) 14%, var(--kaart)); border: 0; border-radius: 14px; cursor: pointer; }
 .band b { font-weight: 700; }
 .band.vrij { --k: #b07800; cursor: default; }
 .band .stip { width: 12px; height: 12px; border-radius: 50%; background: var(--k); flex: none; }
@@ -268,7 +264,7 @@ main > h2, .sec { margin: 18px 6px 8px; font-size: .78rem; font-weight: 700; let
 .tijdlijn::before { content: ""; position: absolute; left: 61px; top: 14px; bottom: 14px; width: 2px; background: var(--lijn); border-radius: 1px; }
 .tl { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; }
 .tl-t { width: 46px; flex: none; padding-top: 12px; text-align: right; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.tl-t small { display: block; font-size: .7rem; font-weight: 600; color: var(--zacht); }
+.tl-t small { display: block; font-size: .875rem; font-weight: 600; color: var(--zacht); }
 .tl-stip { width: 12px; height: 12px; flex: none; margin-top: 15px; border-radius: 50%; background: var(--k, #c9bfb3); box-shadow: 0 0 0 3px var(--achter); position: relative; z-index: 1; }
 .tl-kaart { flex: 1; min-width: 0; display: block; padding: 10px 14px; font: inherit; color: inherit; text-align: left; background: var(--kaart); border: 0; border-radius: 16px; box-shadow: var(--schaduw); cursor: pointer; overflow-wrap: anywhere; }
 .tl-kaart b { font-weight: 600; }
@@ -283,7 +279,6 @@ main > h2, .sec { margin: 18px 6px 8px; font-size: .78rem; font-weight: 700; let
 .etenvak { display: flex; align-items: center; gap: 10px; width: calc(100% - 68px); margin: 2px 0 14px 68px; min-height: 48px; padding: 10px 14px; font: inherit; color: inherit; text-align: left; background: transparent; border: 1.5px dashed var(--lijn); border-radius: 16px; cursor: pointer; }
 .etenvak.leeg { color: var(--zacht); }
 .toevoegen button { border-style: solid; border-color: var(--rand); color: var(--tekst); background: var(--kaart); }
-.nieuw { border: 0; box-shadow: var(--schaduw); background: color-mix(in srgb, var(--accent) 10%, var(--kaart)); border-radius: 20px; }
 .blader, .naarvandaag { box-shadow: var(--schaduw); border-color: transparent; }
 .tabs { border-top-color: var(--rand); }
 .tabs a[aria-current] { color: var(--tekst); }
@@ -309,8 +304,6 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .uitleg li { margin-bottom: 4px; }
 
 /* Voorstellen uit Google Agenda */
-.gvbalk { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: inherit; text-decoration: none; }
-.gvbalk span { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .kaart.gv { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; border-left: 5px solid var(--k); }
 .kaart.gv small { color: var(--zacht); }
 .kaart.gv .let { align-self: flex-start; }
@@ -357,17 +350,17 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .oppasdag input { width: 24px; height: 24px; flex-shrink: 0; accent-color: var(--accent); }
 .oppasdag > span:nth-of-type(1) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .oppasdag small { color: var(--zacht); }
-.oppasstand { font-size: .85rem; color: var(--zacht); white-space: nowrap; }
+.oppasstand { font-size: .875rem; color: var(--zacht); white-space: nowrap; }
 .oppasdag.klaar .oppasstand { color: var(--accent); font-weight: 600; }
-.ok { display: inline-block; margin-top: 2px; padding: 0 6px; font-size: .8rem; color: var(--accent); font-weight: 600; }
+.ok { display: inline-block; margin-top: 2px; padding: 0 6px; font-size: .875rem; color: var(--accent); font-weight: 600; }
 .toevoegen .knoplink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: .9rem; color: var(--tekst); text-decoration: none; background: var(--kaart); border: 1px solid var(--rand); border-radius: 22px; }
 
 .boodsub { margin: -10px 0 6px 38px; }
-.boodactie { font-size: .85rem; color: var(--accent); text-decoration: none; }
+.boodactie { font-size: .875rem; color: var(--accent); text-decoration: none; }
 .boodactie s { color: var(--zacht); }
 .kopregel { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 1rem; }
 .kopregel h1 { margin: 0; }
-.knop.klein { min-height: 36px; padding: 0 12px; font-size: .85rem; }
+.knop.klein { min-height: 36px; padding: 0 12px; font-size: .875rem; }
 .balkknoppen { display: flex; gap: 8px; align-items: center; }
 .balkknoppen .knop-rond { margin-right: 0; } .balkknoppen .knop-rond:last-child { margin-right: -10px; }
 .duo { display: inline-flex; } .duo > * + * { margin-left: -8px; }
@@ -379,3 +372,18 @@ form:not(:has(input[name="meerdaags"]:checked)) .totdatum { display: none; }
 .gerecht legend small { font-weight: 400; color: var(--zacht); }
 .ingr { margin-bottom: 8px; }
 .ingr input:not(:checked) + span { text-decoration: line-through; color: var(--zacht); }
+
+/* Dagscherm: één regel met wat er speelt, en de knop + Afspraak altijd in beeld */
+#dagstand:not(:empty)::before { content: ' · '; }
+#dagstand { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.meldrij { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0 0 8px; font-size: .875rem; }
+.waar { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; overflow-wrap: anywhere; }
+.meldrij button, .meldrij a { display: inline-flex; align-items: center; min-height: 44px; padding: 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: none; background: none; border: 0; cursor: pointer; }
+.plusknop { position: fixed; right: max(16px, calc(50vw - 304px)); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 4; min-height: 48px; padding: 0 20px; font: inherit; font-weight: 600; color: var(--opaccent); background: var(--accent); border: 0; border-radius: 24px; cursor: pointer; }
+body.metplus main { padding-bottom: calc(144px + env(safe-area-inset-bottom)); }
+body.metplus .melding { bottom: calc(136px + env(safe-area-inset-bottom)); }
+.vel .toevoegen { margin-bottom: 16px; }
+.vel .nieuwregel { padding: 12px 0; }
+.vel .nieuwregel span { display: block; overflow-wrap: anywhere; }
+/* Staat het nieuws al in beeld, dan hoeft de teller op het tabblad niet ook nog. */
+body:has(.meldrij [data-doe="nieuws"]) .teller { display: none; }
