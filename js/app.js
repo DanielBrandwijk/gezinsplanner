@@ -43,7 +43,6 @@ const PAGINAS = {
   week: { naam: 'Week', icoon: 'week', maak: weekScherm },
   vast: { naam: 'Vast', icoon: 'vast', maak: vastScherm },
   todo: { naam: 'To-do', icoon: 'todo', maak: todoScherm },
-  lijst: { naam: 'Boodschappen', icoon: 'lijst', maak: boodschappenScherm },
   keuken: { maak: keukenScherm },
   instellingen: { maak: instellingenScherm },
   google: { maak: googleScherm },
@@ -688,7 +687,7 @@ async function bewaarEtenLijst(f) {
     nodig.push(...nu.filter((x) => !uit.includes(platTekst(x))));
   }
   if (!nodig.length) throw new Error('Vul in wat je nodig hebt, of laat minstens één vinkje staan.');
-  return zetOpLijst(nodig, await haalLijst());
+  return zetOpLijst(nodig);
 }
 
 /* ---------- Vaste week ---------- */
@@ -863,42 +862,13 @@ function oppasTekst(alles) {
   return `Hoi ${wie}!\n\nOp deze dagen ${werkers.length ? (werkers.length > 1 ? 'werken' : 'werkt') + ' ' + werkers.join(' en ') + ' en ' : ''}zouden we heel graag oppas hebben:\n${regels.join('\n')}\n\nKunnen jullie laten weten of dat lukt? Dank jullie wel!`;
 }
 
-/* ---------- Boodschappen: dezelfde lijst als in Koopje (kp_lijst) ---------- */
+/* ---------- Boodschappen: de lijst zelf staat in Koopje (kp_lijst) ---------- */
 const KOOPJE = 'https://danielbrandwijk.github.io/koopje/';
-const WINKELS = { albert_heijn: 'AH', jumbo: 'Jumbo', dirk: 'Dirk', aldi: 'Aldi' };
 const platTekst = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-const euro = (n) => '€\u00a0' + Number(n).toFixed(2).replace('.', ',');
-// 'melk, brood en kaas' (getypt of ingesproken) wordt drie boodschappen.
-const splitsBoodschappen = (t) => String(t || '').split(/\s*(?:[,;\n]|\s+en\s+|\s+plus\s+)\s*/i)
-  .map((x) => x.trim().replace(/[.!?]+$/, '')).filter(Boolean)
+// 'gehakt, 1,5 dl room en ui' wordt drie boodschappen.
+const splitsBoodschappen = (t) => String(t || '').replace(/(\d),(\d)/g, '$1\u0001$2').split(/\s*(?:[,;\n]|\s+en\s+|\s+plus\s+)\s*/i)
+  .map((x) => x.replace(/\u0001/g, ',').trim().replace(/[.!?]+$/, '')).filter(Boolean)
   .map((x) => (x.charAt(0).toUpperCase() + x.slice(1)).slice(0, 120));
-function boodRegel(x) {
-  const actie = x.aanbieding && x.prijs !== null
-    ? `<a class="boodactie" href="${KOOPJE}#/lijst" target="_blank" rel="noopener">🏷 ${WINKELS[x.winkel] || ''} ${euro(x.prijs)}${x.normaal_prijs && Number(x.normaal_prijs) > Number(x.prijs) ? ` <s>${euro(x.normaal_prijs)}</s>` : ''}${x.actie_tekst ? ' · ' + esc(x.actie_tekst) : ''}</a>` : '';
-  return `<div class="bood${x.afgevinkt ? ' klaar' : ''}">
-    <button type="button" class="boodknop" data-bood="${x.id}" aria-pressed="${x.afgevinkt}"><span class="vinkje" aria-hidden="true">${x.afgevinkt ? '✓' : ''}</span><span class="boodtekst">${x.aantal > 1 ? `<b>${x.aantal}×</b> ` : ''}${esc(x.tekst)}</span></button>
-    ${x.afgevinkt ? '' : `<button type="button" class="boodweg" data-boodweg="${x.id}" aria-label="${esc(x.tekst)} weghalen">✕</button>`}</div>${actie ? `<div class="boodsub">${actie}</div>` : ''}`;
-}
-const haalLijst = () => api.haal('kp_lijst', 'select=id,tekst,aantal,winkel,aanbieding,actie_tekst,prijs,normaal_prijs,afgevinkt,product_id&klaar=eq.false&order=gemaakt_op.asc&limit=300');
-async function boodschappenScherm() {
-  const nr = schermNr;
-  scherm.innerHTML = '<h1 style="margin-bottom:1rem">Boodschappen</h1><p class="leegte">Even laden…</p>';
-  const lijst = await haalLijst();
-  if (nr !== schermNr) return;
-  const open = lijst.filter((x) => !x.afgevinkt);
-  const mandje = lijst.filter((x) => x.afgevinkt);
-  const acties = open.filter((x) => x.aanbieding).length;
-  scherm.innerHTML = `<div class="kopregel"><h1>Boodschappen</h1><a class="knop licht klein" href="${KOOPJE}" target="_blank" rel="noopener">Koopje ↗</a></div>
-    <form class="snel" data-form="boodschap"><label class="verborgen" for="snelBood">Nieuwe boodschappen</label>
-      <input id="snelBood" name="tekst" required maxlength="400" placeholder="Bijvoorbeeld melk, brood en kaas" autocomplete="off" enterkeyhint="done">
-      ${kanDicteren ? '<button type="button" class="mic" data-dicteer="snelBood" aria-pressed="false" aria-label="Inspreken"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>' : ''}
-      <button class="knop" aria-label="Toevoegen">+</button></form>
-    <p class="klein" style="margin-top:-8px">Dezelfde lijst als in Koopje.${kanDicteren ? ' Tik op de microfoon en zeg bijvoorbeeld: melk, brood en kaas.' : ''}${acties ? ` ${acties} in de aanbieding 🏷` : ''}</p>
-    ${open.length ? `<div class="kaart">${open.map(boodRegel).join('')}</div>` : '<p class="leegte">De lijst is leeg.</p>'}
-    ${mandje.length ? `<h2>In het mandje (${mandje.length})</h2><div class="kaart">${mandje.map(boodRegel).join('')}</div>
-      <button type="button" class="knop licht breed" data-doe="mandjeleeg">Mandje leegmaken</button>` : ''}`;
-  scherm.dataset.bood = JSON.stringify(lijst);
-}
 // Bekend product uit Koopje? Dan met de beste lopende aanbieding, net als in Koopje zelf.
 async function koopjeGegevens() {
   const [producten, kandidaten, inst] = await Promise.all([
@@ -928,22 +898,15 @@ function koopjeRij(tekst, g) {
     prijs: goed ? Math.round(Number(goed.per_stuk) * 100) / 100 : p.normale_prijs, normaal_prijs: normaal ?? null
   };
 }
-const bewaarBoodschappen = (f) => zetOpLijst(splitsBoodschappen(f.tekst.value), JSON.parse(scherm.dataset.bood || '[]'));
-// Zet teksten op de lijst, zonder dubbele. Geeft terug hoeveel er bij kwamen.
-async function zetOpLijst(teksten, lijst) {
-  const zelfde = (x, t) => platTekst(x.tekst) === platTekst(t);
-  const nieuw = [...new Map(teksten.map((t) => [platTekst(t), t])).values()]
-    .filter((t) => !lijst.some((x) => !x.afgevinkt && zelfde(x, t)));
-  // Wat al in het mandje lag, komt terug op de lijst in plaats van dubbel.
-  const terug = lijst.filter((x) => x.afgevinkt && nieuw.some((t) => zelfde(x, t)));
-  if (terug.length) await api.wijzig('kp_lijst', `id=in.(${terug.map((x) => x.id).join(',')})`, { afgevinkt: false, afgevinkt_op: null, afgevinkt_door: null });
-  const rest = nieuw.filter((t) => !terug.some((x) => zelfde(x, t)));
-  if (rest.length) {
-    const g = await koopjeGegevens().catch(() => ({ producten: [], kandidaten: [], kaarten: [] }));
-    const rijen = rest.map((t) => koopjeRij(t, g)).filter((r) => !lijst.some((x) => !x.afgevinkt && r.product_id && x.product_id === r.product_id));
-    if (rijen.length) await api.voegToe('kp_lijst', rijen);
-  }
-  return nieuw.length;
+// Zet teksten op de lijst; wat er al open op staat niet dubbel. Geeft terug hoeveel er bij kwamen.
+async function zetOpLijst(teksten) {
+  const open = await api.haal('kp_lijst', 'select=tekst,product_id&klaar=eq.false&afgevinkt=eq.false&limit=300');
+  const nieuw = [...new Map(teksten.map((t) => [platTekst(t), t])).values()].filter((t) => !open.some((x) => platTekst(x.tekst) === platTekst(t)));
+  if (!nieuw.length) return 0;
+  const g = await koopjeGegevens().catch(() => ({ producten: [], kandidaten: [], kaarten: [] }));
+  const rijen = nieuw.map((t) => koopjeRij(t, g)).filter((r) => !open.some((x) => r.product_id && x.product_id === r.product_id));
+  if (rijen.length) await api.voegToe('kp_lijst', rijen);
+  return rijen.length;
 }
 
 /* ---------- Ideeën: afspraken die nog niet vaststaan ---------- */
@@ -1589,7 +1552,10 @@ function toonTabs(huidig) {
   naarZoeken.hidden = false;
   zetLocatieKnop();
   const actief = huidig === '' ? 'dag' : huidig;
-  tabs.innerHTML = ['dag', 'week', 'todo', 'lijst', 'vast'].map((k) => `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(k)}<span>${PAGINAS[k].naam}${k === 'dag' ? '<span class="teller" id="teller" hidden></span>' : ''}</span></a>`).join('');
+  tabs.innerHTML = ['dag', 'week', 'todo', 'lijst', 'vast'].map((k) => (k === 'lijst'
+    // De boodschappenlijst staat in Koopje: deze knop opent hem daar.
+    ? `<a href="${KOOPJE}#/lijst" target="_blank" rel="noopener" aria-label="Boodschappen, opent in Koopje">${svg(k)}<span>Boodschappen</span></a>`
+    : `<a href="#/${k}" ${k === actief ? 'aria-current="page"' : ''}>${svg(k)}<span>${PAGINAS[k].naam}${k === 'dag' ? '<span class="teller" id="teller" hidden></span>' : ''}</span></a>`)).join('');
   if (actief === 'dag') toonTeller(); else telNieuws(); // het dagscherm haalt de stand zelf op
 }
 
@@ -1704,16 +1670,10 @@ async function verwerkFormulier(f) {
     if (soort === 'etenlijst') {
       const n = await bewaarEtenLijst(f);
       vel.close();
-      meld(n ? `${n} op de boodschappenlijst gezet` : 'Alles stond al op de lijst');
+      meld(n ? `${n} op de lijst in Koopje gezet` : 'Alles stond al op de lijst');
       return;
     }
     if (soort === 'idee') await bewaarIdee(f);
-    if (soort === 'boodschap') {
-      const n = await bewaarBoodschappen(f);
-      meld(n ? (n === 1 ? 'Toegevoegd' : `${n} toegevoegd`) : 'Staat al op de lijst');
-      await route();
-      return;
-    }
     if (soort === 'todo-snel') { await api.voegToe('gp_todo', { tekst: f.tekst.value.trim() }); meld('Toegevoegd'); return route(); }
     vel.close();
     meld(soort === 'afspraak' && f.dataset.kopie ? 'Gekopieerd naar ' + dagNaam(f.datum.value) : 'Opgeslagen');
@@ -1734,7 +1694,7 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-oppasok],[data-bood],[data-boodweg],button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
+  const el = e.target.closest('[data-oppasok],button[data-thema],[data-stapwie],[data-stapsoort],[data-dicteer],[data-vink],[data-todo],[data-kies],[data-doe],[data-taak],[data-werk],[data-wd],[data-persoon],[data-vrij],[data-keer],[data-afspraak],[data-nieuw]');
   // #scherm bewaart zelf ook data-todo en dergelijke: een tik op een lege plek is geen knop.
   if (!el || el === scherm) return;
   try {
@@ -1882,19 +1842,6 @@ document.addEventListener('click', async (e) => {
       try { await navigator.clipboard.writeText(tekst); meld('Gekopieerd: plak het in een bericht'); } catch (e) { meld('Kopiëren lukte niet', true); }
       return;
     }
-    if (el.dataset.bood) {
-      const rij = el.closest('.bood');
-      const klaar = !rij.classList.contains('klaar');
-      rij.classList.toggle('klaar', klaar);
-      el.querySelector('.vinkje').textContent = klaar ? '✓' : '';
-      el.setAttribute('aria-pressed', String(klaar));
-      try { await api.wijzig('kp_lijst', 'id=eq.' + el.dataset.bood, { afgevinkt: klaar, afgevinkt_op: klaar ? new Date().toISOString() : null, afgevinkt_door: klaar ? api.mijnId() : null, gewijzigd_door: api.mijnId(), gewijzigd_op: new Date().toISOString() }); }
-      catch (e) { rij.classList.toggle('klaar', !klaar); throw e; }
-      return;
-    }
-    if (el.dataset.boodweg) { await api.verwijder('kp_lijst', 'id=eq.' + el.dataset.boodweg); return route(); }
-    // Net als 'Opruimen' in Koopje: afgevinkte regels blijven bewaard voor 'Bespaard'.
-    if (el.dataset.doe === 'mandjeleeg') { await api.wijzig('kp_lijst', 'afgevinkt=eq.true&klaar=eq.false', { klaar: true }); meld('Mandje leeggemaakt'); return route(); }
     if (el.dataset.doe === 'nieuws') return nieuwsVel();
     if (el.dataset.doe === 'taaknieuw') return taakVel(scherm.dataset.datum, el.dataset.soort, null);
     if (el.dataset.doe === 'ideenieuw') return ideeVel(scherm.dataset.datum || vandaag());
@@ -2011,7 +1958,7 @@ vel.addEventListener('change', (e) => {
 
 // Terug in de app: opnieuw ophalen, want de ander kan iets gewijzigd hebben.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast', 'todo', 'lijst', 'keuken'].includes(scherm.dataset.pagina)) route();
+  if (document.visibilityState === 'visible' && api.ingelogd() && personen.length && !vel.open && ['', 'dag', 'week', 'vast', 'todo', 'keuken'].includes(scherm.dataset.pagina)) route();
 });
 
 window.addEventListener('hashchange', route);
