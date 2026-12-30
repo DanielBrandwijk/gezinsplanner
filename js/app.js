@@ -473,7 +473,7 @@ function keukenDag(d, titel, rijen, afs, todos) {
   if (eten && !eten.vervalt && eten.tekst) regels.push(`<div class="kk-rij"><span class="p eten" aria-hidden="true">🍲</span><span>${esc(eten.tekst)}</span></div>`);
   afs.filter((a) => a.datum === d && !a.gaat_niet_door && (!a.keuzes || a.keuze)).forEach((a) => {
     const vv = [a.brengt_id ? `${rondje(a.brengt_id, 'klein')} brengt` : '', a.haalt_id ? `${rondje(a.haalt_id, 'klein')} haalt` : ''].filter(Boolean).join(' ');
-    const sub = [a.plek || (a.plek_wisselt ? 'plek nog invullen' : ''), vv, a.meenemen ? '🎒 ' + esc(a.meenemen) : ''].filter(Boolean).join(' · ');
+    const sub = [a.plek ? esc(a.plek) : (a.plek_wisselt ? 'plek nog invullen' : ''), vv, a.meenemen ? '🎒 ' + esc(a.meenemen) : ''].filter(Boolean).join(' · ');
     regels.push(`<div class="kk-rij kk-afs${a.categorie !== 'gewoon' ? ' ' + a.categorie : ''}"><span class="kk-tijd">${a.vertrek ? `<small>weg</small>${tijd(a.vertrek)}` : (tijd(a.begin_tijd) || (a.categorie === 'belangrijk' ? '★' : '<small>hele dag</small>'))}</span><span>${catTeken(a.categorie)}${esc(a.titel)}${a.keuze ? ': ' + esc(a.keuze) : ''}${dagVan(a)}${sub ? `<small>${sub}</small>` : ''}</span></div>`);
   });
   todos.filter((t) => t.datum === d || (titel === 'Vandaag' && t.datum < d)).forEach((t) => regels.push(`<div class="kk-rij"><span class="kk-vak" aria-hidden="true"></span><span>${esc(t.tekst)}${t.wie_id ? `<small>${esc(naam(t.wie_id))}</small>` : ''}</span></div>`));
@@ -688,11 +688,24 @@ async function instellingenScherm() {
       <div class="knoppen"><a class="knop" href="#/google">Voorstellen bekijken</a><button type="button" class="knop licht" data-doe="bronnieuw">Agenda toevoegen</button><button type="button" class="knop licht" data-doe="nulezen">Nu lezen</button></div></section>
     <section class="kaart vol"><h2>Keukenscherm</h2><p class="klein">Groot overzicht van vandaag, morgen en de dagen erna, voor een tablet of scherm in de keuken. Werkt zichzelf bij.</p>
       <a class="knop licht breed" href="#/keuken">Keukenscherm openen</a></section>
+    <section class="kaart vol"><h2>Reservekopie</h2><p class="klein">Elke nacht wordt vanzelf een kopie bewaard, 30 dagen lang. Download af en toe zelf een kopie, voor als er iets met de database gebeurt. Foto's en gekoppelde agenda-adressen zitten er niet in.</p>
+      <button type="button" class="knop licht" data-doe="reservekopie">Reservekopie downloaden</button></section>
     <section class="kaart vol"><h2>Account</h2><p class="klein">${esc(api.mijnMail())}<br>Je wachtwoord wijzig je in Leeshoek: het is hetzelfde account.</p>
       <button class="knop licht" data-doe="uitloggen">Uitloggen</button></section>
     ${installeer ? '<button class="knop breed" data-doe="installeer">Zet de planner op je telefoon</button>' : ''}`;
   toonMeldingen().catch(() => { const v = document.getElementById('meldVak'); if (v) v.innerHTML = '<p class="klein">Kon de meldingen niet laden.</p>'; });
   toonBronnen().catch(() => { const v = document.getElementById('bronVak'); if (v) v.innerHTML = '<p class="klein">Kon de agenda\'s niet laden.</p>'; });
+}
+
+// Alles van de planner als bestand op dit apparaat.
+async function downloadKopie() {
+  const kopie = await api.rpc('gp_reservekopie', {});
+  if (!kopie || !kopie.tabellen || !kopie.tabellen.gp_personen) throw new Error('De reservekopie is niet compleet. Probeer het opnieuw.');
+  const adres = URL.createObjectURL(new Blob([JSON.stringify(kopie, null, 1)], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: adres, download: `gezinsplanner-${vandaag()}.json` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(adres), 60000);
+  meld(`Kopie gemaakt met ${kopie.tabellen.gp_afspraken.length} afspraken. Bewaar hem op een plek die alleen van jullie is.`);
 }
 
 /* ---------- Zoeken in alle afspraken ---------- */
@@ -921,24 +934,35 @@ async function bewaarAbonnement(sub) {
 async function toonMeldingen() {
   const vak = document.getElementById('meldVak');
   if (!vak) return;
-  if (!kanMelden) { vak.innerHTML = '<p class="klein">Deze browser kan geen meldingen tonen. Open de planner in Chrome.</p>'; return; }
-  if (Notification.permission === 'denied') {
-    vak.innerHTML = '<p class="klein">Meldingen zijn geblokkeerd voor de planner. Zet ze aan via het slotje naast het adres in Chrome (of lang drukken op het app-icoon, App-info, Meldingen) en ververs daarna deze pagina.</p>';
-    return;
-  }
-  const sub = await mijnAbonnement();
+  // Zonder Chrome-meldingen kan de app Planner widget ze nog wel tonen, dus eerst kijken en dan pas zeggen dat het niet kan.
+  const kanNiet = !kanMelden ? 'Deze browser kan geen meldingen tonen. Open de planner in Chrome.'
+    : Notification.permission === 'denied' ? 'Meldingen zijn geblokkeerd voor de planner. Zet ze aan via het slotje naast het adres in Chrome (of lang drukken op het app-icoon, App-info, Meldingen) en ververs daarna deze pagina.' : '';
+  const sub = kanNiet ? null : await mijnAbonnement();
   let rij = null;
   if (sub) {
     rij = (await api.haal('gp_webpush', 'select=id,avond,nieuws,week,vertrek_min&endpoint=eq.' + encodeURIComponent(sub.endpoint)))[0];
     if (!rij) rij = await bewaarAbonnement(sub); // bijvoorbeeld na opnieuw inloggen
   }
   if (!document.getElementById('meldVak')) return;
+  // Staan Chrome-meldingen ergens aan (bijvoorbeeld op de laptop), dan stuurt de server ze niet meer naar de widget-app.
+  const [chrome, app] = rij ? [[], []] : await Promise.all([
+    api.haal('gp_webpush', 'select=id&limit=1').catch(() => []),
+    api.haal('gp_apparaten', 'select=id,vertrek_min&order=laatst_gezien.desc&limit=1').catch(() => []),
+  ]);
+  const viaApp = chrome.length ? null : app[0];
+  if (!document.getElementById('meldVak')) return;
+  const minuten = (nu) => [['', 'Uit'], ...[10, 15, 20, 30, 45, 60].map((m) => [m, m + ' minuten van tevoren'])].map(([m, l]) => `<option value="${m}" ${String(nu ?? '') === String(m) ? 'selected' : ''}>${l}</option>`).join('');
+  const vertrekUitleg = "Bij je eigen afspraken en als jij brengt of haalt. Bij 'Weg om' telt die tijd, anders de begintijd. School alleen als het anders gaat dan normaal.";
   vak.innerHTML = rij
     ? `<p class="klein">Meldingen staan aan op deze telefoon. Kies welke je wilt krijgen:</p>
       ${MELDSOORTEN.map(([k, l]) => `<label class="veld vink"><input type="checkbox" data-webpref="${k}" ${rij[k] ? 'checked' : ''}>${l}</label>`).join('')}
-      <label class="veld">Vlak voordat jij weg moet<select data-webpref="vertrek_min">${[['', 'Uit'], ...[10, 15, 20, 30, 45, 60].map((m) => [m, m + ' minuten van tevoren'])].map(([m, l]) => `<option value="${m}" ${String(rij.vertrek_min ?? '') === String(m) ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Bij je eigen afspraken en als jij brengt of haalt. Bij 'Weg om' telt die tijd, anders de begintijd. School alleen als het anders gaat dan normaal.</small></label>
+      <label class="veld">Vlak voordat jij weg moet<select data-webpref="vertrek_min">${minuten(rij.vertrek_min)}</select><small>${vertrekUitleg}</small></label>
       <div class="knoppen"><button type="button" class="knop licht" data-doe="meldtest">Testmelding sturen</button><button type="button" class="knop licht" data-doe="melduit">Meldingen uitzetten</button></div>
       <p class="klein">Heb je de app <b>Planner widget</b> nog? Die stuurt je nu geen meldingen meer, dus je kunt hem verwijderen als je de widget op je beginscherm niet gebruikt.</p>`
+    : viaApp ? `<p class="klein">Je krijgt meldingen via de app <b>Planner widget</b>. In die app zet je de andere meldingen aan of uit.</p>
+      <label class="veld">Vlak voordat jij weg moet<select data-apppref="vertrek_min">${minuten(viaApp.vertrek_min)}</select><small>${vertrekUitleg} Werkt als in de app Planner widget 'Melding als de ander iets toevoegt of verandert' aan staat.</small></label>
+      ${kanNiet ? '' : '<button type="button" class="knop licht" data-doe="meldaan">Liever meldingen via Chrome</button>'}`
+    : kanNiet ? `<p class="klein">${kanNiet}</p>`
     : `<p class="klein">Krijg een melding vlak voordat je weg moet, als de ander iets verandert, elke avond wat er morgen is en op zondag de komende week. Hiervoor heb je geen aparte app nodig.</p>
       <button type="button" class="knop breed" data-doe="meldaan">Meldingen aanzetten</button>`;
   vak.dataset.endpoint = sub ? sub.endpoint : '';
@@ -965,6 +989,12 @@ async function meldingenUit() {
   return toonMeldingen();
 }
 document.addEventListener('change', async (e) => {
+  if (e.target.dataset && e.target.dataset.apppref) {
+    // Op alle telefoons van jezelf: de database laat alleen je eigen telefoons toe.
+    try { await api.wijzig('gp_apparaten', 'user_id=eq.' + api.mijnId(), { vertrek_min: Number(e.target.value) || null }); meld('Opgeslagen'); }
+    catch (fout) { toonMeldingen().catch(() => {}); meld('Opslaan lukte niet', true); }
+    return;
+  }
   const k = e.target.dataset && e.target.dataset.webpref;
   if (!k) return;
   const endpoint = document.getElementById('meldVak')?.dataset.endpoint;
@@ -1095,8 +1125,12 @@ async function gvActie(doe, id) {
 const radio = (naamVeld, waarde, aan, inhoud) => `<label><input type="radio" name="${naamVeld}" value="${esc(waarde)}" ${aan ? 'checked' : ''}><span>${inhoud}</span></label>`;
 function openVel(html) {
   vel.innerHTML = html;
+  // Een ingesproken of geplakt voorstel is ook werk dat je kwijt kunt raken. Een voorstel uit Google Agenda blijft bewaard in de lijst.
+  velGewijzigd = !!vel.querySelector('.voorstel') && !vel.querySelector('form[data-gv]:not([data-gv=""])');
   vel.showModal();
 }
+let velGewijzigd = false;
+const magVelDicht = () => !velGewijzigd || confirm('Je hebt dit nog niet opgeslagen. Toch sluiten?');
 
 // modus 'dag': één datum, met keuze alleen deze dag of elke week. modus 'vast': elke week vanaf datum d.
 function taakVel(d, t, r, modus = 'dag') {
@@ -1542,6 +1576,7 @@ function inspreekVel(d, zin = '') {
         <small>${kanDicteren ? 'Tik op de microfoon om nog iets toe te voegen. ' : 'Gebruik de microfoon op je toetsenbord, of typ de zin. '}Bijvoorbeeld: 'Dinsdag om half vier tandarts voor ${esc(kinderen()[0]?.naam || 'mij')}, ik breng'.</small></div>
       <div class="knoppen"><button type="button" class="knop" data-doe="dictaatvoorstel" data-datum="${d}">Voorstel maken</button><button type="button" class="knop licht" data-doe="sluit">Annuleren</button></div>
     </div>`);
+  if (zin) velGewijzigd = true;
   const knop = vel.querySelector('.mic');
   if (knop && !zin) dicteer(knop, vel.querySelector('#dictaat'));
 }
@@ -1650,6 +1685,7 @@ document.addEventListener('click', async (e) => {
       await api.verwijderStil('gp_dagtaken', `datum=eq.${f.dataset.datum}&afspraak_id=eq.${f.dataset.id}`);
       vel.close(); meld('Weer zoals normaal'); return route();
     }
+    if (el.dataset.doe === 'reservekopie') { el.disabled = true; try { return await downloadKopie(); } finally { el.disabled = false; } }
     if (el.dataset.doe === 'etenlijst') return await etenLijstVel();
     if (el.dataset.doe === 'kopieer') {
       // Zelfde formulier, maar opslaan maakt een nieuwe afspraak.
@@ -1661,6 +1697,7 @@ document.addEventListener('click', async (e) => {
       el.closest('.knoppen').remove();
       f.herhaling.value = 'geen'; f.herhaling.dispatchEvent(new Event('change', { bubbles: true }));
       const uitleg = document.createElement('p'); uitleg.className = 'voorstel';
+      velGewijzigd = true;
       uitleg.textContent = 'Kies de nieuwe datum en tik op Opslaan. Je kunt ook nog iets anders aanpassen. Foto\'s gaan niet mee.';
       f.querySelector('#velKop').after(uitleg);
       f.datum.closest('label').firstChild.textContent = 'Datum';
@@ -1852,8 +1889,11 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// Tik naast het onderblad sluit het.
-vel.addEventListener('click', (e) => { if (e.target === vel) vel.close(); });
+// Tik naast het onderblad, of de terugknop, sluit het. Is er iets ingevuld, dan eerst vragen.
+for (const soort of ['input', 'change']) vel.addEventListener(soort, () => { velGewijzigd = true; });
+vel.addEventListener('click', (e) => { if (e.target === vel && magVelDicht()) vel.close(); });
+vel.addEventListener('cancel', (e) => { if (e.target === vel && !magVelDicht()) e.preventDefault(); });
+vel.addEventListener('close', () => { velGewijzigd = false; });
 vel.addEventListener('close', stopDicteren);
 const tijdNaarMin = (t) => { const [u, m] = t.split(':').map(Number); return u * 60 + m; };
 const minNaarTijd = (n) => { n = Math.max(0, Math.min(n, 23 * 60 + 45)); return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };

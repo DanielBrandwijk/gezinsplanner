@@ -16,6 +16,11 @@ Supabase-project van Marathontracker en Leeshoek, tabellen met voorvoegsel `gp_`
 - `gp_zet_vast(...)`: wijzigt de vaste week vanaf een datum in één keer.
 - `gp_vrij`: schoolvakanties en vrije dagen; dan geen brengen, halen of overblijf.
 
+## Reservekopie
+- Elke nacht bewaart de database een kopie van alle plannergegevens, 30 dagen lang.
+- Instellingen, Reservekopie downloaden: dezelfde kopie als bestand (`gp_reservekopie()`, alleen voor gezinsleden). Zet dat bestand nooit in deze map op GitHub.
+- Terugzetten en de opzet van de database: `supabase/LEESMIJ.md`. Die map staat in `.gitignore` en blijft lokaal.
+
 ## Lokaal bekijken
 `python -m http.server 8170 --directory gezinsplanner` vanuit de map Coderen, of de startconfiguratie `gezinsplanner`.
 
