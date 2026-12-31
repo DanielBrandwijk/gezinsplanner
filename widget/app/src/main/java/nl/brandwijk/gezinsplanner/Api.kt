@@ -95,6 +95,36 @@ object Api {
         }
     }
 
+    /** Leessleutel van de widget: ziet alleen vandaag en morgen. "ingetrokken" = losgekoppeld, dan niet vanzelf een nieuwe maken. */
+    private var leessleutel: String?
+        get() = opslag.getString("leessleutel", null)
+        set(v) { opslag.edit().putString("leessleutel", v).commit() }
+    val losgekoppeld get() = leessleutel == INGETROKKEN
+    private const val INGETROKKEN = "ingetrokken"
+
+    /** Maakt deze telefoon (opnieuw) bekend als widget. */
+    fun koppel() {
+        val s = vraag("/rest/v1/rpc/gp_widget_sleutel_maak", JSONObject().put("p_naam", android.os.Build.MODEL ?: "Telefoon"), token()).trim().trim('"')
+        if (s.length != 48) throw Fout("Koppelen lukte niet.")
+        leessleutel = s
+    }
+
+    /** Vandaag en morgen, opgehaald met de leessleutel en niet met je inlog. */
+    @Synchronized
+    fun widget(): JSONObject {
+        if (losgekoppeld) throw Fout(LOS, 401)
+        if (leessleutel == null) koppel()
+        val j = JSONObject(vraag("/rest/v1/rpc/gp_widget", JSONObject().put("p_sleutel", leessleutel)))
+        if (!j.optBoolean("toegang")) { leessleutel = INGETROKKEN; throw Fout(LOS, 401) }
+        return j
+    }
+    const val LOS = "Losgekoppeld. Koppel opnieuw in de app."
+
+    fun sleutels() = rpc("gp_widget_sleutels", JSONObject())
+    fun trekIn(id: Long) { vraag("/rest/v1/rpc/gp_widget_sleutel_weg", JSONObject().put("p_id", id), token()) }
+    /** Gooit de eigen sleutel weg op de server; bij geen internet blijft hij staan en kun je hem elders intrekken. */
+    fun ontkoppel() { leessleutel?.takeIf { it != INGETROKKEN }?.let { s -> runCatching { vraag("/rest/v1/rpc/gp_widget_los", JSONObject().put("p_sleutel", s)) } } }
+
     fun uitloggen() {
         val melding = opslag.getBoolean("meldingen", true)
         val th = thema

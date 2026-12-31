@@ -16,6 +16,12 @@ Supabase-project van Marathontracker en Leeshoek, tabellen met voorvoegsel `gp_`
 - `gp_zet_vast(...)`: wijzigt de vaste week vanaf een datum in één keer.
 - `gp_vrij`: schoolvakanties en vrije dagen; dan geen brengen, halen of overblijf.
 
+## Widget
+- Haalt elk kwartier gegevens op en meteen na een wijziging. Om 18.00 uur komt morgen bovenaan.
+- Gebruikt een eigen leessleutel (`gp_widget`): alleen vandaag en morgen, zonder plek, notitie, adres, telefoonnummer of achternaam.
+- Elk gezinslid kan een telefoon loskoppelen in de widget-app. De database moet eerst `2026-12-31-widgetsleutel.sql` hebben, pas daarna de nieuwe APK.
+- Rode regel bovenaan: wat nog geregeld moet worden, zoals 'Niemand haalt om 15.30 uur'.
+
 ## Reservekopie
 - Elke nacht bewaart de database een kopie van alle plannergegevens, 30 dagen lang.
 - Instellingen, Reservekopie downloaden: dezelfde kopie als bestand (`gp_reservekopie()`, alleen voor gezinsleden). Zet dat bestand nooit in deze map op GitHub.

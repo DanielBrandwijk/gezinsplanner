@@ -18,7 +18,10 @@ data class Rij(
     val cat: String?
 )
 
-class Stand(val bijgewerkt: Long, val dagen: Map<String, List<Rij>>)
+/** Iets wat nog geregeld moet worden, bijvoorbeeld "Niemand haalt om 15.30 uur". */
+data class Let(val datum: String, val tijd: String?, val tekst: String)
+
+class Stand(val bijgewerkt: Long, val dagen: Map<String, List<Rij>>, val let: List<Let> = emptyList())
 
 private fun JSONObject.s(k: String): String? = if (!has(k) || isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
 private fun tijd(t: String?) = t?.take(5)
@@ -32,13 +35,13 @@ object Gegevens {
     /** Haalt vandaag en morgen op en bewaart ze voor de widget. */
     fun haal(context: Context) {
         Api.start(context)
-        val van = LocalDate.now()
-        val tot = van.plusDays(2)
-        val args = JSONObject().put("van", van.toString()).put("tot", tot.toString())
-        val personen = Api.rijen("gp_personen?select=id,naam,afkorting,kleur,soort").lijst().associateBy { it.getString("id") }
-        val ov = Api.rpc("gp_overzicht", args).lijst()
-        val ag = Api.rpc("gp_agenda", args).lijst()
-        val todos = Api.rijen("gp_todo?select=tekst,wie_id,datum&klaar=is.false&datum=lte.$tot&order=datum.asc").lijst()
+        val j = Api.widget()
+        val van = LocalDate.parse(j.getString("vandaag"))
+        val morgen = van.plusDays(1)
+        val personen = j.getJSONArray("personen").lijst().associateBy { it.getString("id") }
+        val ov = j.getJSONArray("overzicht").lijst()
+        val ag = j.getJSONArray("agenda").lijst()
+        val todos = j.getJSONArray("todo").lijst()
 
         fun naam(id: String?) = id?.let { personen[it]?.s("naam") }
         // Bij samen: meervoud, "brengen" in plaats van "brengt".
@@ -54,7 +57,7 @@ object Gegevens {
         }
 
         val dagen = JSONObject()
-        for (d in listOf(van, van.plusDays(1), tot)) {
+        for (d in listOf(van, morgen)) {
             val ds = d.toString()
             val rijen = JSONArray()
             fun voeg(r: Rij) = rijen.put(JSONObject()
@@ -78,17 +81,15 @@ object Gegevens {
                 if (r.optBoolean("vervalt")) continue
                 val (k, a) = rondje(r.s("wie_id"))
                 val t = tijd(r.s("tijd"))
-                lijn += (t ?: STANDAARD[taak]!!) to Rij("taak", t, false, k, a, "${naam(r.s("wie_id")) ?: "Iemand"} ${vervoeg(r.s("wie_id"), zin)}", null, r.optBoolean("waarschuwing"), null)
+                lijn += (t ?: STANDAARD[taak]!!) to Rij("taak", t, false, k, a, "${naam(r.s("wie_id")) ?: "Niemand"} ${vervoeg(r.s("wie_id"), zin)}", null, r.optBoolean("waarschuwing") || r.s("wie_id") == null, null)
             }
-            ag.filter { it.s("datum") == ds && !it.optBoolean("gaat_niet_door") }
-                .filter { val k = it.optJSONArray("keuzes"); k == null || k.length() == 0 || it.s("keuze") != null }
+            ag.filter { it.s("datum") == ds }
                 .forEach { a ->
                     val nr = a.optInt("dag_nr", 1)
                     val n = a.optInt("dagen", 1)
                     val laatste = n > 1 && nr == n && a.s("eind_tijd") != null
                     val onderTekst = listOfNotNull(
                         if (laatste) "tot ${tijd(a.s("eind_tijd"))}" else null,
-                        a.s("plek") ?: if (a.optBoolean("plek_wisselt")) "plek nog invullen" else null,
                         naam(a.s("brengt_id"))?.let { "$it ${vervoeg(a.s("brengt_id"), "brengt")}" },
                         naam(a.s("haalt_id"))?.let { "$it ${vervoeg(a.s("haalt_id"), "haalt")}" }
                     ).joinToString(" · ").ifBlank { null }
@@ -110,7 +111,8 @@ object Gegevens {
             dagen.put(ds, rijen)
         }
         context.getSharedPreferences("gegevens", Context.MODE_PRIVATE).edit()
-            .putString("json", JSONObject().put("bijgewerkt", System.currentTimeMillis()).put("dagen", dagen).toString())
+            .putString("json", JSONObject().put("bijgewerkt", System.currentTimeMillis()).put("dagen", dagen)
+                .put("let", j.getJSONArray("conflicten")).toString())
             .commit()
     }
 
@@ -124,7 +126,7 @@ object Gegevens {
                     Rij(it.getString("soort"), it.s("tijd"), it.optBoolean("weg"), it.s("kleur"), it.s("afk"),
                         it.getString("tekst"), it.s("onder"), it.optBoolean("let"), it.s("cat"))
                 }
-            })
+            }, j.optJSONArray("let")?.lijst().orEmpty().map { Let(it.getString("datum"), tijd(it.s("tijd")), it.getString("tekst")) })
         }.getOrNull()
     }
 

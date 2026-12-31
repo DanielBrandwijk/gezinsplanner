@@ -30,6 +30,7 @@ class BijwerkWerk(context: Context, params: WorkerParameters) : CoroutineWorker(
             ctx.getSharedPreferences("gegevens", Context.MODE_PRIVATE).edit().remove("fout").apply()
             Result.success()
         } catch (e: Api.Fout) {
+            if (Api.losgekoppeld) Gegevens.wis(ctx) // ingetrokken: ook de bewaarde dagen weg
             ctx.getSharedPreferences("gegevens", Context.MODE_PRIVATE).edit().putString("fout", e.message).apply()
             if (e.status == 401 || runAttemptCount >= 3) Result.success() else Result.retry()
         } catch (e: Exception) {
@@ -37,19 +38,21 @@ class BijwerkWerk(context: Context, params: WorkerParameters) : CoroutineWorker(
             Result.success()
         }
         PlannerWidget().updateAll(ctx)
-        Werk.middernacht(ctx)
+        Werk.wissel(ctx)
         return uitkomst
     }
 }
 
 object Werk {
+    const val AVOND = 18
     private val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-    /** Elk uur bijwerken; blijft bestaan na herstarten van de telefoon. */
+    /** Elk kwartier bijwerken, vaker staat Android niet toe. Blijft bestaan na herstarten van de telefoon. */
     fun plan(context: Context) {
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork("elk-uur", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<BijwerkWerk>(1, TimeUnit.HOURS).setConstraints(net).build())
-        middernacht(context)
+        WorkManager.getInstance(context).cancelUniqueWork("elk-uur") // van oudere versies
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("elk-kwartier", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<BijwerkWerk>(15, TimeUnit.MINUTES).setConstraints(net).build())
+        wissel(context)
     }
 
     fun nu(context: Context) {
@@ -58,11 +61,13 @@ object Werk {
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build())
     }
 
-    /** Net na middernacht: vandaag wordt morgen. Eén taak per nacht. */
-    fun middernacht(context: Context) {
-        val morgen = LocalDate.now().plusDays(1)
-        val wacht = Duration.between(LocalDateTime.now(), morgen.atTime(0, 2)).toMillis().coerceAtLeast(0)
-        WorkManager.getInstance(context).enqueueUniqueWork("nacht-$morgen", ExistingWorkPolicy.KEEP,
+    /** Om 18.00 uur komt morgen bovenaan en net na middernacht schuift de dag door, ook zonder internet. */
+    fun wissel(context: Context) {
+        val nu = LocalDateTime.now()
+        val avond = nu.toLocalDate().atTime(AVOND, 0)
+        val doel = if (nu < avond) avond else nu.toLocalDate().plusDays(1).atTime(0, 2)
+        val wacht = Duration.between(nu, doel).toMillis().coerceAtLeast(0) + 1000
+        WorkManager.getInstance(context).enqueueUniqueWork("wissel-$doel", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<BijwerkWerk>().setInitialDelay(wacht, TimeUnit.MILLISECONDS).build())
     }
 

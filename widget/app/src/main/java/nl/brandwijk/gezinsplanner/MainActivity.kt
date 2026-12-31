@@ -112,7 +112,7 @@ class MainActivity : Activity() {
         val stand = Gegevens.lees(this)
         val status = tekst(if (stand == null) "Nog niet bijgewerkt." else "Widget bijgewerkt om " +
             Instant.ofEpochMilli(stand.bijgewerkt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm")) + ".", 14f)
-        tekst("De widget wordt meteen bijgewerkt als iemand iets verandert, en verder elk uur. Tik op ↻ in de widget om zelf bij te werken.", 14f)
+        tekst("De widget wordt meteen bijgewerkt als iemand iets verandert, en verder ongeveer elk kwartier. Tik op ↻ in de widget om zelf bij te werken.", 14f)
         if (Api.meldingen && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -182,6 +182,28 @@ class MainActivity : Activity() {
                 nu.isEnabled = true
             }
         }
+        tekst("Telefoons met de widget", 16f, true)
+        tekst("Een widget ziet alleen vandaag en morgen, zonder adressen en telefoonnummers. Telefoon kwijt? Koppel hem hier los. Verander dan ook je wachtwoord, want deze app blijft daar ingelogd voor de meldingen.", 14f)
+        if (Api.losgekoppeld) knop("Deze widget opnieuw koppelen") { doe { Api.koppel(); Gegevens.haal(this@MainActivity) } }
+        val telefoons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lijst.addView(telefoons)
+        scope.launch {
+            val alle = withContext(Dispatchers.IO) { runCatching { Api.sleutels() }.getOrNull() }
+            for (i in 0 until (alle?.length() ?: 0)) {
+                val s = alle!!.getJSONObject(i)
+                val laatst = s.optString("gebruikt_op").takeIf { !s.isNull("gebruikt_op") }?.let {
+                    java.time.OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d-M HH:mm"))
+                } ?: "nog niet"
+                telefoons.addView(Button(this@MainActivity).apply {
+                    isAllCaps = false
+                    text = "${s.getString("naam")} loskoppelen (laatst gebruikt: $laatst)"
+                    setOnClickListener {
+                        android.app.AlertDialog.Builder(this@MainActivity).setMessage("${s.getString("naam")} loskoppelen? De widget op die telefoon laat dan niets meer zien.")
+                            .setPositiveButton("Loskoppelen") { _, _ -> doe { Api.trekIn(s.getLong("id")) } }.setNegativeButton("Annuleren", null).show()
+                    }
+                })
+            }
+        }
         knop("Planner openen") { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PLANNER))) }
         lateinit var upd: Button
         upd = knop("Zoeken naar nieuwe versie") {
@@ -199,6 +221,7 @@ class MainActivity : Activity() {
         knop("Uitloggen") {
             scope.launch {
                 Push.afmelden()
+                withContext(Dispatchers.IO) { Api.ontkoppel() }
                 Api.uitloggen()
                 Gegevens.wis(this@MainActivity)
                 Werk.stop(this@MainActivity)
@@ -207,6 +230,16 @@ class MainActivity : Activity() {
             }
         }
         tekst("Versie ${packageManager.getPackageInfo(packageName, 0).versionName}", 12f)
+    }
+
+    /** Voert iets uit op de achtergrond, werkt de widget bij en tekent het scherm opnieuw. */
+    private fun doe(actie: () -> Unit) {
+        scope.launch {
+            val fout = withContext(Dispatchers.IO) { runCatching(actie).exceptionOrNull() }
+            if (fout != null) android.widget.Toast.makeText(this@MainActivity, fout.message ?: "Dat lukte niet.", android.widget.Toast.LENGTH_LONG).show()
+            Werk.nu(this@MainActivity)
+            teken()
+        }
     }
 
     private fun huidigeVersie() = packageManager.getPackageInfo(packageName, 0).longVersionCode

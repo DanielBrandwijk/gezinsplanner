@@ -103,12 +103,13 @@ class Ververs : ActionCallback {
 
 @Composable
 private fun Inhoud(stand: Stand?, ingelogd: Boolean, fout: String?) {
-    // Na zeven uur 's avonds is vandaag bijna voorbij: dan eerst morgen.
-    val avond = java.time.LocalTime.now().hour >= 19
-    val vandaag = if (avond) LocalDate.now().plusDays(1) else LocalDate.now()
-    val morgen = vandaag.plusDays(1)
+    // Na zes uur 's avonds is vandaag bijna voorbij: dan staat morgen bovenaan en vandaag eronder.
+    val avond = java.time.LocalTime.now().hour >= Werk.AVOND
+    val nu = LocalDate.now()
+    val vandaag = if (avond) nu.plusDays(1) else nu       // de bovenste dag
+    val morgen = if (avond) nu else nu.plusDays(1)        // de onderste dag
     val kop1 = if (avond) "Morgen  " else "Vandaag  "
-    val kop2 = if (avond) "Overmorgen  " else "Morgen  "
+    val kop2 = if (avond) "Vandaag  " else "Morgen  "
     val groot = LocalSize.current.height >= 200.dp
     Column(GlanceModifier.fillMaxSize().appWidgetBackground().background(ACHTER).cornerRadius(20.dp).padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp)) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -124,12 +125,23 @@ private fun Inhoud(stand: Stand?, ingelogd: Boolean, fout: String?) {
         }
         val rijenVandaag = stand?.dagen?.get(vandaag.toString())
         if (rijenVandaag == null) {
-            Melding(fout ?: "Wordt bijgewerkt…", vandaag)
+            Melding(fout ?: "Wordt bijgewerkt…", if (Api.losgekoppeld) null else vandaag)
             return@Column
+        }
+        // Eén opvallende regel voor wat nog geregeld moet worden; wat vandaag al voorbij is telt niet meer.
+        val klok = java.time.LocalTime.now().toString().take(5)
+        val zichtbaar = if (groot) setOf(nu.toString(), nu.plusDays(1).toString()) else setOf(vandaag.toString())
+        val open = stand.let.filter { it.datum in zichtbaar && (it.datum > nu.toString() || it.tijd == null || it.tijd >= klok) }
+        open.firstOrNull()?.let { l ->
+            val dag = if (l.datum == vandaag.toString()) "" else kop2.trim() + ": "
+            val meer = if (open.size > 1) " (en nog ${open.size - 1})" else ""
+            Text(dag + l.tekst + meer, style = TextStyle(color = WIT, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 2,
+                modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).background(ColorProvider(Color(0xFFB3261E))).cornerRadius(8.dp)
+                    .clickable(openDag(LocalDate.parse(l.datum))))
         }
         val rijenMorgen = stand.dagen[morgen.toString()]
         LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
-            if (rijenVandaag.isEmpty()) item { Leeg("Niets bijzonders", vandaag) }
+            if (rijenVandaag.isEmpty()) item { Leeg("Niets gepland", vandaag) }
             items(rijenVandaag) { RijView(it, vandaag) }
             if (groot) {
                 item {
@@ -139,12 +151,12 @@ private fun Inhoud(stand: Stand?, ingelogd: Boolean, fout: String?) {
                     }
                 }
                 if (rijenMorgen == null) item { Leeg("Nog niet bijgewerkt", morgen) }
-                else if (rijenMorgen.isEmpty()) item { Leeg("Niets bijzonders", morgen) }
+                else if (rijenMorgen.isEmpty()) item { Leeg("Niets gepland", morgen) }
                 else items(rijenMorgen) { RijView(it, morgen) }
             }
             item {
                 val tijd = Instant.ofEpochMilli(stand.bijgewerkt).atZone(ZoneId.systemDefault())
-                val wanneer = if (tijd.toLocalDate() == vandaag) tijd.format(DateTimeFormatter.ofPattern("HH:mm")) else dagNaam(tijd.toLocalDate()) + tijd.format(DateTimeFormatter.ofPattern(" HH:mm"))
+                val wanneer = if (tijd.toLocalDate() == nu) tijd.format(DateTimeFormatter.ofPattern("HH:mm")) else dagNaam(tijd.toLocalDate()) + tijd.format(DateTimeFormatter.ofPattern(" HH:mm"))
                 Text("Bijgewerkt $wanneer" + (fout?.let { " · $it" } ?: ""), style = TextStyle(color = ZACHT, fontSize = 11.sp), maxLines = 1,
                     modifier = GlanceModifier.padding(top = 6.dp, bottom = 2.dp))
             }
