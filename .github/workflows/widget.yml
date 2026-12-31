@@ -1,7 +1,7 @@
 name: Widget-APK bouwen
 on:
   push:
-    branches: [main]
+    branches: [main, widget-sleutel]
     paths: ['widget/**', '.github/workflows/widget.yml']
   workflow_dispatch:
 permissions:
